@@ -10,6 +10,7 @@ import { assignUserRolesIamValidator } from '#validators/assign_user_roles_iam_v
 import { assignUserRoleValidator } from '#validators/assign_user_role_validator'
 import { updateUserRoleAssignmentStatusValidator } from '#validators/update_user_role_assignment_status_validator'
 import BasicRoleService from '#services/basic_role_service'
+import PermissionService from '#services/permission_service'
 
 /** Form gửi department_id hoặc departmentId. Không có thì bỏ qua khi sửa. */
 function layDepartmentId(payload: {
@@ -32,6 +33,13 @@ function layIsActive(payload: { isActive?: boolean; status?: string }): boolean 
   if (payload.status === 'ACTIVE') return true
   if (payload.status === 'INACTIVE' || payload.status === 'LOCKED') return false
   return undefined
+}
+
+/** So sánh hai danh sách vai trò, bỏ qua thứ tự và phần tử trùng. */
+function cungVaiTro(a: number[], b: number[]): boolean {
+  const setA = new Set(a.map(Number))
+  const setB = new Set(b.map(Number))
+  return setA.size === setB.size && [...setA].every((id) => setB.has(id))
 }
 
 /**
@@ -144,8 +152,14 @@ export default class AdminIamUsersController {
     }
   }
 
-  async store({ request, response }: HttpContext) {
+  async store({ auth, request, response }: HttpContext) {
     const payload = await request.validateUsing(createIamUserValidator)
+    if (
+      layRoleIds(payload)?.length &&
+      !(await PermissionService.userHasPermission(auth.use('api').user!.id, 'user.assign_role'))
+    ) {
+      return response.forbidden({ success: false, message: 'Bạn không có quyền gán vai trò.' })
+    }
     try {
       const user = await IamUserService.create({
         fullName: payload.fullName,
@@ -178,13 +192,30 @@ export default class AdminIamUsersController {
     }
   }
 
-  async update({ params, request, response }: HttpContext) {
+  async update({ auth, params, request, response }: HttpContext) {
     const id = Number(params.id)
     if (!Number.isFinite(id)) {
       return response.badRequest({ success: false, message: 'ID không hợp lệ.' })
     }
     const payload = await request.validateUsing(updateIamUserValidator)
     try {
+      // Form luôn gửi kèm vai trò hiện tại, nên chỉ chặn khi danh sách thật sự thay đổi
+      let roleIds = layRoleIds(payload)
+      if (
+        roleIds &&
+        !(await PermissionService.userHasPermission(auth.use('api').user!.id, 'user.assign_role'))
+      ) {
+        const hienTai = await IamUserService.getRoles(id)
+        if (
+          !cungVaiTro(
+            roleIds,
+            hienTai.map((a) => a.roleId)
+          )
+        ) {
+          return response.forbidden({ success: false, message: 'Bạn không có quyền gán vai trò.' })
+        }
+        roleIds = undefined
+      }
       const user = await IamUserService.update(id, {
         fullName: payload.fullName,
         email: payload.email,
@@ -193,7 +224,6 @@ export default class AdminIamUsersController {
         isActive: layIsActive(payload),
         note: payload.note,
       })
-      const roleIds = layRoleIds(payload)
       if (roleIds) {
         if (roleIds.length > 0) {
           await IamUserService.assignRoles(id, roleIds)
