@@ -191,24 +191,28 @@ router
   .prefix('/api/auth')
   .middleware([middleware.auth()])
 
-// --- Users (permission: user.view)
+// --- Users (mỗi thao tác một quyền riêng, giống /api/admin/users)
 router
   .group(() => {
-    router.get('/', [UsersController, 'index'])
-    router.get('/:id', [UsersController, 'show'])
-    router.post('/', [UsersController, 'store'])
-    router.put('/:id', [UsersController, 'update'])
-    router.delete('/:id', [UsersController, 'destroy'])
+    router.get('/', [UsersController, 'index']).use(middleware.permission('user.view'))
+    router.get('/:id', [UsersController, 'show']).use(middleware.permission('user.view'))
+    router.post('/', [UsersController, 'store']).use(middleware.permission('user.create'))
+    router.put('/:id', [UsersController, 'update']).use(middleware.permission('user.update'))
+    router
+      .delete('/:id', [UsersController, 'destroy'])
+      .use(middleware.permission('user.change_status'))
   })
   .prefix('/api/users')
-  .middleware([middleware.auth(), middleware.permission('user.view')])
+  .use([middleware.auth()])
 
-// --- Admin: configs & audit-logs (permission: user.view)
+// --- Admin: configs & audit-logs (xem: user.view; sửa cấu hình: chỉ tài khoản có quyền *)
 router
   .group(() => {
     router.get('/configs', [AdminController, 'configsIndex'])
     router.get('/configs/:key', [AdminController, 'configsShow'])
-    router.put('/configs/:key', [AdminController, 'configsUpdate'])
+    router
+      .put('/configs/:key', [AdminController, 'configsUpdate'])
+      .use(middleware.permission('*'))
     router.get('/audit-logs', [AdminController, 'auditLogsIndex'])
   })
   .prefix('/api/admin')

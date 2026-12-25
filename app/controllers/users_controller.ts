@@ -1,10 +1,15 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import User from '#models/user'
+import PermissionService from '#services/permission_service'
 import { createUserValidator } from '#validators/create_user_validator'
 import { updateUserValidator } from '#validators/update_user_validator'
 
+/** Vai trò mặc định, không cần quyền user.assign_role khi tạo tài khoản. */
+const DEFAULT_ROLE = 'NCV'
+
 /**
- * Controller CRUD users (chỉ ADMIN).
+ * Controller CRUD users. Quyền từng thao tác khai báo ở start/routes.ts;
+ * đổi role cần thêm user.assign_role, đổi isActive cần thêm user.change_status.
  * GET /api/users: phân trang, filter keyword, role, unit, isActive.
  * GET/POST/PUT/DELETE /api/users/:id
  */
@@ -70,8 +75,15 @@ export default class UsersController {
   /**
    * POST /api/users
    */
-  async store({ request, response }: HttpContext) {
+  async store({ auth, request, response }: HttpContext) {
     const payload = await request.validateUsing(createUserValidator)
+    const actorId = auth.use('api').user!.id
+    if (
+      payload.role !== DEFAULT_ROLE &&
+      !(await PermissionService.userHasPermission(actorId, 'user.assign_role'))
+    ) {
+      return response.forbidden({ success: false, message: 'Bạn không có quyền gán vai trò.' })
+    }
     const existing = await User.findBy('email', payload.email)
     if (existing) {
       return response.badRequest({
@@ -99,12 +111,30 @@ export default class UsersController {
   /**
    * PUT /api/users/:id
    */
-  async update({ params, request, response }: HttpContext) {
+  async update({ auth, params, request, response }: HttpContext) {
     const user = await User.find(params.id)
     if (!user) {
       return response.notFound({ success: false, message: 'Không tìm thấy user.' })
     }
     const payload = await request.validateUsing(updateUserValidator)
+    const actorId = auth.use('api').user!.id
+    if (
+      payload.role !== undefined &&
+      payload.role !== user.role &&
+      !(await PermissionService.userHasPermission(actorId, 'user.assign_role'))
+    ) {
+      return response.forbidden({ success: false, message: 'Bạn không có quyền gán vai trò.' })
+    }
+    if (
+      payload.isActive !== undefined &&
+      payload.isActive !== user.isActive &&
+      !(await PermissionService.userHasPermission(actorId, 'user.change_status'))
+    ) {
+      return response.forbidden({
+        success: false,
+        message: 'Bạn không có quyền khóa hoặc mở khóa tài khoản.',
+      })
+    }
     if (payload.email !== undefined) {
       if (payload.email !== user.email) {
         const existing = await User.findBy('email', payload.email)
