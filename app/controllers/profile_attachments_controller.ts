@@ -12,27 +12,27 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-/** Whitelist đuôi file và MIME được phép upload qua /api/uploads & /api/profile/me/attachments */
-const ALLOWED_UPLOAD_EXTS = new Set([
-  '.pdf',
-  '.doc',
-  '.docx',
-  '.png',
-  '.jpg',
-  '.xlsx',
-])
+const ZIP_MIMES = ['application/zip', 'application/x-zip-compressed']
 
-const ALLOWED_UPLOAD_MIMES = new Set([
-  'application/pdf',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  // Một số trình duyệt/OS gửi octet-stream cho .docx/.xlsx — vẫn bắt buộc khớp ALLOWED_UPLOAD_EXTS
-  'application/octet-stream',
-])
+/** Định dạng được phép tải lên: đuôi file → các MIME hợp lệ của đuôi đó */
+const ALLOWED_UPLOADS: Record<string, string[]> = {
+  '.pdf': ['application/pdf'],
+  // File .doc được nhận diện theo nội dung là x-cfb (định dạng Office cũ)
+  '.doc': ['application/msword', 'application/x-cfb'],
+  '.docx': [
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    ...ZIP_MIMES,
+  ],
+  '.xlsx': ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ...ZIP_MIMES],
+  '.zip': ZIP_MIMES,
+  '.png': ['image/png'],
+  '.jpg': ['image/jpeg', 'image/jpg'],
+  '.jpeg': ['image/jpeg', 'image/jpg'],
+  '.webp': ['image/webp'],
+}
+
+/** Một số trình duyệt/OS không biết loại file nên gửi octet-stream */
+const GENERIC_MIME = 'application/octet-stream'
 
 const MAX_UPLOAD_BYTES = 30 * 1024 * 1024 // 30MB
 
@@ -55,10 +55,14 @@ export default class ProfileAttachmentsController {
   }
 
   async store({ auth, request, response }: HttpContext) {
-    const profile = await this.getMyProfile(auth.use('api').user!.id)
-    if (!profile) return response.notFound({ success: false, message: 'Chưa có hồ sơ.' })
-
+    const user = auth.use('api').user!
+    const profile = await this.getMyProfile(user.id)
     const file = request.file('file')
+    // POST /api/uploads dùng chung cho mọi màn hình: tài khoản chưa có hồ sơ vẫn tải file lên được
+    const laUploadChung = request.url() === '/api/uploads'
+    if (!profile && !(file && laUploadChung)) {
+      return response.notFound({ success: false, message: 'Chưa có hồ sơ.' })
+    }
     let url: string
 
     if (file) {
@@ -71,20 +75,21 @@ export default class ProfileAttachmentsController {
       const detectedMime =
         file.type && file.subtype ? `${file.type}/${file.subtype}`.toLowerCase() : ''
 
-      if (!ext || !ALLOWED_UPLOAD_EXTS.has(ext)) {
+      const allowedMimes = ALLOWED_UPLOADS[ext]
+      if (!allowedMimes) {
         return response.unprocessableEntity({
           success: false,
           message:
-            'Định dạng file không được phép. Chỉ chấp nhận: .pdf, .doc, .docx, .png, .jpg, .xlsx.',
+            `Định dạng file không được phép. Chỉ chấp nhận: ${Object.keys(ALLOWED_UPLOADS).join(', ')}.`,
         })
       }
-      if (rawMime && !ALLOWED_UPLOAD_MIMES.has(rawMime)) {
+      if (rawMime && rawMime !== GENERIC_MIME && !allowedMimes.includes(rawMime)) {
         return response.unprocessableEntity({
           success: false,
           message: 'Loại tệp (MIME type) không hợp lệ hoặc không được phép tải lên.',
         })
       }
-      if (detectedMime && !ALLOWED_UPLOAD_MIMES.has(detectedMime)) {
+      if (detectedMime && detectedMime !== GENERIC_MIME && !allowedMimes.includes(detectedMime)) {
         return response.unprocessableEntity({
           success: false,
           message: 'Nội dung tệp không hợp lệ hoặc không được phép tải lên.',
@@ -101,7 +106,7 @@ export default class ProfileAttachmentsController {
       const resolvedRootDir = await resolveWritableUploadRoot()
       const dir = attachmentDirPath(resolvedRootDir)
       await fs.mkdir(dir, { recursive: true })
-      const filename = `${profile.id}-${randomUUID()}${ext}`
+      const filename = `${profile ? profile.id : `u${user.id}`}-${randomUUID()}${ext}`
       const filepath = path.join(dir, filename)
       await file.move(path.dirname(filepath), { name: filename })
       if (!file.hasErrors) {
@@ -112,6 +117,7 @@ export default class ProfileAttachmentsController {
 
       const type = payload.type ?? 'OTHER'
       const name = (payload.name ?? file.clientName).trim()
+      if (!profile) return response.created({ success: true, data: { type, name, url } })
       const att = await ProfileAttachment.create({
         profileId: profile.id,
         type,
@@ -133,7 +139,7 @@ export default class ProfileAttachmentsController {
       return response.badRequest({ success: false, message: 'Khi không gửi file, cần gửi url.' })
     }
     const att = await ProfileAttachment.create({
-      profileId: profile.id,
+      profileId: profile!.id,
       type: type as 'CV_PDF' | 'DEGREE' | 'CERTIFICATE' | 'OTHER',
       name,
       url: urlBody,
