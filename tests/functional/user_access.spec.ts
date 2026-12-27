@@ -89,10 +89,10 @@ test.group('Quyền trên /api/users và /api/admin/configs', (group) => {
     ncv.assertStatus(201)
   })
 
-  test('sửa cấu hình cần quyền *', async ({ client }) => {
+  test('sửa cấu hình cần system_config.update', async ({ client }) => {
     await SystemConfig.create({ key: 'test.key', value: 'a' })
     const { token: tokenXem } = await taoUser(['user.view'])
-    const { token: tokenAdmin } = await taoUser(['*', 'user.view'])
+    const { token: tokenAdmin } = await taoUser(['system_config.update', 'user.view'])
     const url = '/api/admin/configs/test.key'
 
     const xem = await client.get(url).bearerToken(tokenXem)

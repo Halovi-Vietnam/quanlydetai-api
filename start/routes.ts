@@ -205,14 +205,14 @@ router
   .prefix('/api/users')
   .use([middleware.auth()])
 
-// --- Admin: configs & audit-logs (xem: user.view; sửa cấu hình: chỉ tài khoản có quyền *)
+// --- Admin: configs & audit-logs (xem: user.view; sửa cấu hình: system_config.update)
 router
   .group(() => {
     router.get('/configs', [AdminController, 'configsIndex'])
     router.get('/configs/:key', [AdminController, 'configsShow'])
     router
       .put('/configs/:key', [AdminController, 'configsUpdate'])
-      .use(middleware.permission('*'))
+      .use(middleware.permission('system_config.update'))
     router.get('/audit-logs', [AdminController, 'auditLogsIndex'])
   })
   .prefix('/api/admin')
