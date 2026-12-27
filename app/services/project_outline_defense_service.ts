@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import { endOfVnDay } from '#utils/vn_day'
 import ProjectOutline from '#models/project_outline'
 import ProjectOutlineMember from '#models/project_outline_member'
 import ProjectOutlineReviewAssignment from '#models/project_outline_review_assignment'
@@ -627,7 +628,7 @@ export default class ProjectOutlineDefenseService {
     session.adjustmentRequirements = payload.adjustmentRequirements?.trim() || null
     if (payload.adjustmentDeadline) {
       const d = DateTime.fromISO(payload.adjustmentDeadline)
-      session.adjustmentDeadline = d.isValid ? d.endOf('day') : null
+      session.adjustmentDeadline = d.isValid ? endOfVnDay(payload.adjustmentDeadline) : null
     } else {
       session.adjustmentDeadline = null
     }
@@ -701,7 +702,7 @@ export default class ProjectOutlineDefenseService {
     if (payload.adjustmentDeadline) {
       const d = DateTime.fromISO(payload.adjustmentDeadline)
       if (!d.isValid) throw new Error('Hạn chỉnh sửa không hợp lệ.')
-      session.adjustmentDeadline = d.endOf('day')
+      session.adjustmentDeadline = endOfVnDay(payload.adjustmentDeadline)
     }
 
     const outline = await ProjectOutline.findOrFail(session.projectOutlineId)

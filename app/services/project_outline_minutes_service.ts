@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import { endOfVnDay } from '#utils/vn_day'
 import ProjectOutline from '#models/project_outline'
 import ProjectOutlineDefenseSession from '#models/project_outline_defense_session'
 import ProjectOutlineDefenseMember from '#models/project_outline_defense_member'
@@ -232,6 +233,10 @@ export default class ProjectOutlineMinutesService {
       if (raw.councilConclusion === 'HOAN_THIEN' && !raw.adjustmentRequirements?.trim()) {
         throw new Error('Đề nghị hoàn thiện hồ sơ — bắt buộc nhập nội dung điều chỉnh.')
       }
+      const hanHoanThien = raw.adjustmentDeadline ? endOfVnDay(raw.adjustmentDeadline) : null
+      if (raw.councilConclusion === 'HOAN_THIEN' && !hanHoanThien?.isValid) {
+        throw new Error('Đề nghị hoàn thiện hồ sơ — bắt buộc chọn hạn hoàn thiện.')
+      }
 
       let row = await ProjectOutlineDefenseMinutesItem.query()
         .where('session_id', session.id)
@@ -249,12 +254,7 @@ export default class ProjectOutlineMinutesService {
       row.executionContent = raw.executionContent?.trim() || null
       row.adjustmentRequirements = raw.adjustmentRequirements?.trim() || null
       row.note = raw.note?.trim() || null
-      if (raw.adjustmentDeadline) {
-        const d = DateTime.fromISO(raw.adjustmentDeadline)
-        row.adjustmentDeadline = d.isValid ? d.endOf('day') : null
-      } else {
-        row.adjustmentDeadline = null
-      }
+      row.adjustmentDeadline = hanHoanThien?.isValid ? hanHoanThien : null
       await row.save()
     }
 

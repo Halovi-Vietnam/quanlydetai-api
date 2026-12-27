@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import { endOfVnDay } from '#utils/vn_day'
 import ProjectOutline from '#models/project_outline'
 import ProjectOutlineMember from '#models/project_outline_member'
 import ProjectOutlineReviewAssignment from '#models/project_outline_review_assignment'
@@ -62,11 +63,11 @@ export default class ProjectOutlineReviewService {
 
   static resolveDeadline(deadlineAt?: string | null, businessDays?: number | null): DateTime {
     if (deadlineAt) {
-      const d = DateTime.fromISO(deadlineAt)
-      if (d.isValid) return d.endOf('day')
+      const d = endOfVnDay(deadlineAt)
+      if (d.isValid) return d
     }
     const days = businessDays && businessDays > 0 ? businessDays : 10
-    return DateTime.now().plus({ days }).endOf('day')
+    return endOfVnDay(DateTime.now().plus({ days }))
   }
 
   /** Id hồ sơ / user bị cấm (CNĐT + thành viên đề tài) */
@@ -217,7 +218,7 @@ export default class ProjectOutlineReviewService {
           type: 'PROJECT_UPDATE',
           title: 'Mời phản biện kín thuyết minh',
           message: `Bạn được phân công phản biện kín cho thuyết minh "${outline.title}" (${outline.code}). Hạn: ${deadline.toFormat('dd/MM/yyyy')}.`,
-          link: `/projects/outlines`,
+          link: `/projects/outlines/form/${outline.id}`,
         })
         await EmailLogService.logStubToUser(
           userId,
@@ -357,7 +358,7 @@ export default class ProjectOutlineReviewService {
         type: 'PROJECT_UPDATE',
         title: 'Mời phản biện kín thuyết minh (thay thế)',
         message: `Bạn được phân công phản biện kín cho "${outline.title}" (${outline.code}).`,
-        link: `/projects/outlines`,
+        link: `/projects/outlines/form/${outline.id}`,
       })
     }
 

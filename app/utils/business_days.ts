@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import { VN_ZONE } from '#utils/vn_day'
 
 /** Đếm số ngày làm việc (T2–T6) từ start (exclusive ngày bắt đầu) đến end (inclusive). */
 export function countBusinessDays(from: DateTime, to: DateTime): number {
@@ -22,10 +23,10 @@ export function hasAtLeastBusinessDays(meetingAt: DateTime, minDays = 5): boolea
 
 /**
  * Cộng thêm N ngày làm việc (T2–T6) kể từ `from`.
- * Kết quả = cuối ngày của ngày làm việc thứ N.
+ * Kết quả = cuối ngày (giờ Việt Nam) của ngày làm việc thứ N.
  */
 export function addBusinessDays(from: DateTime, days: number): DateTime {
-  let cursor = from.startOf('day')
+  let cursor = from.setZone(VN_ZONE).startOf('day')
   let added = 0
   const target = Math.max(0, Math.floor(days))
   while (added < target) {

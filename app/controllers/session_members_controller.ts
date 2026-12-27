@@ -86,7 +86,7 @@ export default class SessionMembersController {
 
   async store({ auth, params, request, response }: HttpContext) {
     const user = auth.use('api').user!
-    const canManage = await CouncilPermissionService.canManageCouncil(user)
+    const canManage = await CouncilPermissionService.canEditCouncil(user)
     if (!canManage) return response.forbidden({ success: false, message: 'Chỉ Phòng KH được thêm thành viên.' })
     const session = await CouncilSession.find(params.id)
     if (!session) return response.notFound({ success: false, message: 'Không tìm thấy phiên.' })
@@ -127,7 +127,7 @@ export default class SessionMembersController {
 
   async destroy({ auth, params, response }: HttpContext) {
     const user = auth.use('api').user!
-    const canManage = await CouncilPermissionService.canManageCouncil(user)
+    const canManage = await CouncilPermissionService.canEditCouncil(user)
     if (!canManage) return response.forbidden({ success: false, message: 'Chỉ Phòng KH được xóa thành viên.' })
     const session = await CouncilSession.find(params.id)
     if (!session) return response.notFound({ success: false, message: 'Không tìm thấy phiên.' })

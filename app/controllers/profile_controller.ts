@@ -21,6 +21,7 @@ import PublicationAccessService from '#services/publication_access_service'
 import ScientificProfileAdminService from '#services/scientific_profile_admin_service'
 import { createProfileValidator } from '#validators/scientific_profile_validator'
 import { updateProfileValidator } from '#validators/scientific_profile_validator'
+import { resolveUserUnitLabel } from '#utils/user_unit'
 import { listUdnAffiliationUnitsForSelect } from '#constants/udn_affiliation_units'
 import {
   resolveDepartmentFields,
@@ -147,6 +148,11 @@ export default class ProfileController {
       .first()
     if (!profile) {
       return response.ok({ success: true, data: null })
+    }
+    // Hồ sơ chưa chọn đơn vị: gợi ý đơn vị của tài khoản (đơn vị dùng cho ý tưởng, đề xuất).
+    // Chỉ điền vào phản hồi; lưu khi người dùng bấm Lưu.
+    if (!profile.departmentId && !profile.faculty?.trim() && user.departmentId) {
+      profile.faculty = (await resolveUserUnitLabel(user)) || null
     }
     await this.attachAccessiblePublications(profile)
     return response.ok({ success: true, data: this.serializeProfile(profile) })

@@ -240,9 +240,9 @@ export default class ProjectProposalsController {
     )
   }
 
-  /** PKH duyệt được cả hồ sơ đang chờ Khoa, không bắt buộc trưởng đơn vị xác nhận trước. */
+  /** PKH chỉ xử lý sau khi Khoa xác nhận. Kỳ không yêu cầu Khoa thì hồ sơ vào thẳng CHO_PKH. */
   private pkhCoTheDuyet(status: string) {
-    return status === 'SUBMITTED' || status === 'CHO_PKH' || status === 'UNIT_REVIEWED'
+    return status === 'CHO_PKH' || status === 'UNIT_REVIEWED'
   }
 
   private async assertAdjustmentExtend(userId: number) {
@@ -634,12 +634,6 @@ export default class ProjectProposalsController {
       })
     } else {
       await NotificationService.notifyUnitHeadsProposalSubmitted(proposal)
-      await NotificationService.pushToPermissions(['project.review', 'project.selection_manage'], {
-        type: 'PROJECT_UPDATE',
-        title: 'Đề xuất chờ PKH kiểm tra',
-        message: `${proposal.ownerName} đã nộp "${proposal.title}" (${proposal.code}). PKH có thể kiểm tra ngay, không cần chờ trưởng đơn vị.`,
-        link: `/projects/register?id=${proposal.id}`,
-      })
     }
 
     return response.ok({ success: true, data: this.serialize(proposal) })
@@ -836,7 +830,7 @@ export default class ProjectProposalsController {
     if (!this.pkhCoTheDuyet(proposal.status)) {
       return response.badRequest({
         success: false,
-        message: 'Chỉ xác nhận hợp lệ hồ sơ đang chờ Khoa hoặc chờ PKH.',
+        message: 'Chỉ xác nhận hợp lệ hồ sơ đang chờ PKH.',
       })
     }
     const from = proposal.status
@@ -866,7 +860,7 @@ export default class ProjectProposalsController {
     if (!this.pkhCoTheDuyet(proposal.status)) {
       return response.badRequest({
         success: false,
-        message: 'Chỉ yêu cầu bổ sung hồ sơ đang chờ Khoa hoặc chờ PKH.',
+        message: 'Chỉ yêu cầu bổ sung hồ sơ đang chờ PKH.',
       })
     }
     const payload = await request.validateUsing(requestSupplementValidator)
@@ -999,7 +993,7 @@ export default class ProjectProposalsController {
     if (!this.pkhCoTheDuyet(proposal.status) && proposal.status !== 'YEU_CAU_BS') {
       return response.badRequest({
         success: false,
-        message: 'Chỉ loại hồ sơ đang chờ Khoa, chờ PKH hoặc yêu cầu bổ sung.',
+        message: 'Chỉ loại hồ sơ đang chờ PKH hoặc yêu cầu bổ sung.',
       })
     }
     const payload = await request.validateUsing(rejectByPkhValidator)

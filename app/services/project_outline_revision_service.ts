@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import { endOfVnDay } from '#utils/vn_day'
 import path from 'node:path'
 import fs from 'node:fs/promises'
 import ProjectOutline from '#models/project_outline'
@@ -789,12 +790,12 @@ export default class ProjectOutlineRevisionService {
     if (outline.status !== 'CHINH_SUA_TM') {
       throw new Error('Chỉ gia hạn khi hồ sơ đang chỉnh sửa thuyết minh.')
     }
-    const due = DateTime.fromISO(newDeadlineIso)
+    const due = endOfVnDay(newDeadlineIso)
     if (!due.isValid) throw new Error('Deadline không hợp lệ.')
     if (due <= DateTime.now()) throw new Error('Hạn mới phải ở tương lai.')
 
     const old = outline.revisionDeadline?.toISO() ?? null
-    outline.revisionDeadline = due.endOf('day')
+    outline.revisionDeadline = due
     outline.revisionReminderSentAt = null
     await outline.save()
 

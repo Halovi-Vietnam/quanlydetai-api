@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import { VN_ZONE, endOfVnDay } from '#utils/vn_day'
 import CallForProposal from '#models/call_for_proposal'
 import type { CfpPeriodKind, CfpStatus } from '#models/call_for_proposal'
 import CallForProposalAudit from '#models/call_for_proposal_audit'
@@ -55,14 +56,17 @@ export type CfpWritePayload = {
   requireUnitReview?: boolean
 }
 
+/** Chỉ đề xuất đã qua duyệt mới được chọn vào thông báo. */
+const TRANG_THAI_DUOC_GAN: ProjectProposal['status'][] = ['HOP_LE', 'DUOC_CHON', 'APPROVED']
+
 export default class CallForProposalService {
   /** Deadline phải ≥ hôm nay + 10 ngày (đầu ngày). */
   static assertDeadlineMin10Days(deadlineIso: string) {
-    const d = DateTime.fromISO(deadlineIso, { zone: 'local' }).startOf('day')
+    const d = DateTime.fromISO(deadlineIso, { zone: VN_ZONE }).startOf('day')
     if (!d.isValid) {
       throw new Error('INVALID_DEADLINE')
     }
-    const min = DateTime.local().startOf('day').plus({ days: 10 })
+    const min = DateTime.now().setZone(VN_ZONE).startOf('day').plus({ days: 10 })
     if (d < min) {
       throw new Error('DEADLINE_TOO_SOON')
     }
@@ -70,11 +74,11 @@ export default class CallForProposalService {
   }
 
   static parseDeadline(deadlineIso: string): DateTime {
-    const d = DateTime.fromISO(deadlineIso, { zone: 'local' })
+    const d = DateTime.fromISO(deadlineIso, { zone: VN_ZONE })
     if (!d.isValid) throw new Error('INVALID_DEADLINE')
     // Nếu chỉ có ngày → end of day
     if (/^\d{4}-\d{2}-\d{2}$/.test(deadlineIso.trim())) {
-      return d.endOf('day')
+      return endOfVnDay(d)
     }
     return d
   }
@@ -258,7 +262,7 @@ export default class CallForProposalService {
     if (cfp.status !== 'DRAFT' && cfp.status !== 'RETURNED') {
       throw new Error('INVALID_STATUS')
     }
-    this.assertDeadlineMin10Days(cfp.deadlineAt.toISODate()!)
+    this.assertDeadlineMin10Days(cfp.deadlineAt.setZone(VN_ZONE).toISODate()!)
     const laLanhDao = await PermissionService.userHasPermission(userId, 'cfp.approve')
     cfp.status = laLanhDao ? 'PENDING_BGH' : 'PENDING_TRUONG_PHONG'
     cfp.submittedAt = DateTime.local()
@@ -767,6 +771,7 @@ export default class CallForProposalService {
     params: { page: number; perPage: number; keyword: string; excludeCfpId: number | null }
   ) {
     const q = ProjectProposal.query().preload('projectProcessType').orderBy('updated_at', 'desc')
+    q.whereIn('status', TRANG_THAI_DUOC_GAN)
     if (params.excludeCfpId != null) {
       q.where((b) => {
         b.whereNull('call_for_proposal_id').orWhereNot('call_for_proposal_id', params.excludeCfpId!)
@@ -844,6 +849,18 @@ export default class CallForProposalService {
     const rows = await ProjectProposal.query().whereIn('id', ids).preload('projectProcessType')
     if (rows.length !== ids.length) {
       return { ok: false as const, message: 'Có nhiệm vụ không còn trong danh sách đề xuất.' }
+    }
+
+    const chuaDuyet = rows.filter((p) => !TRANG_THAI_DUOC_GAN.includes(p.status))
+    if (chuaDuyet.length) {
+      const ten = chuaDuyet
+        .slice(0, 3)
+        .map((p) => p.code)
+        .join(', ')
+      return {
+        ok: false as const,
+        message: `Đề xuất ${ten} chưa được duyệt hợp lệ, không gắn vào thông báo được.`,
+      }
     }
 
     const { ids: qtIds, codes } = await this.maQtCuaThongBao(cfp)

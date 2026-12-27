@@ -214,6 +214,8 @@ export default class PermissionService {
       module: 'project',
       action: 'outline_approve',
     },
+    { code: 'finance.view', name: 'Xem tài chính đề tài', module: 'finance', action: 'view' },
+    { code: 'finance.approve', name: 'Duyệt thanh toán tạm ứng', module: 'finance', action: 'approve' },
     {
       code: 'project_process_type.view',
       name: 'Xem danh mục cấp ý tưởng/đề tài',

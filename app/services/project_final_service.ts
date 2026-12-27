@@ -66,6 +66,15 @@ import {
 /**
  * Module 6: nộp hồ sơ, hội đồng, BM.13, quyết toán, thanh lý BM.14.
  */
+/** Khớp các mục saveDossier bắt buộc khi nộp */
+const DANH_MUC_HO_SO_CUOI_KY = [
+  'Đơn đề nghị đánh giá (BM-05.01)',
+  'Báo cáo tổng kết (BM-05.02)',
+  'Tóm tắt kết quả tiếng Việt',
+  'Tóm tắt kết quả tiếng Anh',
+  'Sản phẩm kèm minh chứng',
+]
+
 export default class ProjectFinalService {
   static async show(outlineId: number, userId: number) {
     const outline = await loadOutline(outlineId)
@@ -354,13 +363,16 @@ export default class ProjectFinalService {
       await NotificationService.push(outline.ownerId, {
         type: 'PROJECT_UPDATE',
         title: 'Thông báo đánh giá cuối kỳ',
-        message: `${outline.code}: nộp hồ sơ BM.10/BM.11 trên hệ thống`,
+        message: `${outline.code}: chuẩn bị và nộp ${DANH_MUC_HO_SO_CUOI_KY.length} mục hồ sơ: ${DANH_MUC_HO_SO_CUOI_KY.join('; ')}`,
         link: await this.contractTabPath(outline.id, 'denghi'),
       })
       await EmailLogService.logStubToUser(
         outline.ownerId,
         'Thông báo đánh giá cuối kỳ',
-        `${outline.code} đến hạn nộp hồ sơ đánh giá.`,
+        [
+          `${outline.code} đến hạn nộp hồ sơ đánh giá cuối kỳ. Hồ sơ bắt buộc gồm:`,
+          ...DANH_MUC_HO_SO_CUOI_KY.map((muc, i) => `${i + 1}. ${muc}`),
+        ].join('\n'),
         'final_case',
         row.id
       )

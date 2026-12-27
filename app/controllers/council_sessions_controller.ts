@@ -97,7 +97,7 @@ export default class CouncilSessionsController {
 
   async store({ auth, request, response }: HttpContext) {
     const user = auth.use('api').user!
-    const canManage = await CouncilPermissionService.canManageCouncil(user)
+    const canManage = await CouncilPermissionService.canEditCouncil(user)
     if (!canManage) return response.forbidden({ success: false, message: 'Chỉ Phòng KH được tạo phiên.' })
     const payload = await request.validateUsing(createCouncilSessionValidator)
     const code = await CouncilSession.generateCode()
@@ -119,7 +119,7 @@ export default class CouncilSessionsController {
 
   async update({ auth, params, request, response }: HttpContext) {
     const user = auth.use('api').user!
-    const canManage = await CouncilPermissionService.canManageCouncil(user)
+    const canManage = await CouncilPermissionService.canEditCouncil(user)
     if (!canManage) return response.forbidden({ success: false, message: 'Chỉ Phòng KH được sửa.' })
     const session = await CouncilSession.find(params.id)
     if (!session) return response.notFound({ success: false, message: 'Không tìm thấy phiên.' })
@@ -136,7 +136,7 @@ export default class CouncilSessionsController {
 
   async open({ auth, params, response }: HttpContext) {
     const user = auth.use('api').user!
-    const canManage = await CouncilPermissionService.canManageCouncil(user)
+    const canManage = await CouncilPermissionService.canEditCouncil(user)
     if (!canManage) return response.forbidden({ success: false, message: 'Chỉ Phòng KH được mở phiên.' })
     const session = await CouncilSession.find(params.id)
     if (!session) return response.notFound({ success: false, message: 'Không tìm thấy phiên.' })
@@ -242,7 +242,7 @@ export default class CouncilSessionsController {
 
   async publish({ auth, params, response }: HttpContext) {
     const user = auth.use('api').user!
-    const canManage = await CouncilPermissionService.canManageCouncil(user)
+    const canManage = await CouncilPermissionService.canEditCouncil(user)
     if (!canManage) return response.forbidden({ success: false, message: 'Chỉ Phòng KH được công bố.' })
     const session = await CouncilSession.find(params.id)
     if (!session) return response.notFound({ success: false, message: 'Không tìm thấy phiên.' })
