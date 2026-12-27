@@ -38,13 +38,22 @@ const STATUS_LABELS: Record<IdeaStatus, string> = {
  */
 export default class IdeaExtensionsController {
   /** GET /api/ideas/export-order-excel */
-  async exportOrderExcel({ request, response }: HttpContext) {
+  async exportOrderExcel({ auth, request, response }: HttpContext) {
+    const user = auth.use('api').user!
+    if (!(await IdeaPermissionService.canViewIdeaBank(user))) {
+      return response.forbidden({
+        success: false,
+        message: 'Bạn không có quyền xem ngân hàng ý tưởng.',
+      })
+    }
     const statusParam = String(request.input('status', '')).trim()
     const field = String(request.input('field', '')).trim()
     const keyword = String(request.input('keyword', '')).trim()
     const year = Number(request.input('year', 0))
 
-    const query = Idea.query().orderBy('created_at', 'desc')
+    const query = Idea.query()
+      .where((b) => b.whereNot('status', 'DRAFT').orWhere('owner_id', user.id))
+      .orderBy('created_at', 'desc')
 
     if (statusParam && statusParam !== 'ALL') {
       const list = statusParam
@@ -287,6 +296,9 @@ export default class IdeaExtensionsController {
     if (!idea) {
       return response.notFound({ success: false, message: 'Không tìm thấy ý tưởng.' })
     }
+    if (!(await IdeaPermissionService.canViewIdea(user, idea))) {
+      return response.forbidden({ success: false, message: 'Bạn không có quyền xem ý tưởng này.' })
+    }
     if (!this.canAccessComments(user, idea)) {
       return response.forbidden({
         success: false,
@@ -319,6 +331,9 @@ export default class IdeaExtensionsController {
     const idea = await Idea.find(params.id)
     if (!idea) {
       return response.notFound({ success: false, message: 'Không tìm thấy ý tưởng.' })
+    }
+    if (!(await IdeaPermissionService.canViewIdea(user, idea))) {
+      return response.forbidden({ success: false, message: 'Bạn không có quyền xem ý tưởng này.' })
     }
     if (!this.canAccessComments(user, idea)) {
       return response.forbidden({

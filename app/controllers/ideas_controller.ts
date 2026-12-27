@@ -169,7 +169,14 @@ export default class IdeasController {
     })
   }
 
-  async index({ request, response }: HttpContext) {
+  async index({ auth, request, response }: HttpContext) {
+    const user = auth.use('api').user!
+    if (!(await IdeaPermissionService.canViewIdeaBank(user))) {
+      return response.forbidden({
+        success: false,
+        message: 'Bạn không có quyền xem ngân hàng ý tưởng.',
+      })
+    }
     const page = request.input('page', 1)
     const perPage = Math.min(request.input('perPage', 10), 100)
     const keyword = request.input('keyword', '')
@@ -180,7 +187,10 @@ export default class IdeasController {
     const priority = request.input('priority', '')
     const ownerId = request.input('ownerId', '')
 
-    const q = Idea.query().orderBy('updated_at', 'desc')
+    // Bản nháp chỉ hiện với chủ ý tưởng
+    const q = Idea.query()
+      .where((b) => b.whereNot('status', 'DRAFT').orWhere('owner_id', user.id))
+      .orderBy('updated_at', 'desc')
     if (keyword) {
       q.where((b) => {
         b.whereILike('code', `%${keyword}%`)
@@ -208,9 +218,12 @@ export default class IdeasController {
     })
   }
 
-  async show({ params, response }: HttpContext) {
+  async show({ auth, params, response }: HttpContext) {
     const idea = await Idea.find(params.id)
     if (!idea) return response.notFound({ success: false, message: 'Không tìm thấy ý tưởng.' })
+    if (!(await IdeaPermissionService.canViewIdea(auth.use('api').user!, idea))) {
+      return response.forbidden({ success: false, message: 'Bạn không có quyền xem ý tưởng này.' })
+    }
     await this.damBaoDeXuatDaPheDuyet([idea])
     const linkMap = await this.mapLinkedProposalIds([Number(idea.id)])
     return response.ok({
