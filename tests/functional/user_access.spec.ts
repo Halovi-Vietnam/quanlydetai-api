@@ -3,43 +3,10 @@ import testUtils from '@adonisjs/core/services/test_utils'
 import db from '@adonisjs/lucid/services/db'
 import User from '#models/user'
 import Role from '#models/role'
-import Permission from '#models/permission'
-import RolePermission from '#models/role_permission'
 import UserRoleAssignment from '#models/user_role_assignment'
 import SystemConfig from '#models/system_config'
 import IamUserService from '#services/iam_user_service'
-
-let seq = 0
-
-/** Tạo user có đúng các quyền truyền vào, kèm token đăng nhập. */
-async function taoUser(codes: string[] = []) {
-  const n = ++seq
-  const user = await User.create({
-    fullName: `Test ${n}`,
-    email: `access-${n}@example.test`,
-    password: 'mat-khau-cu',
-    role: 'NCV',
-    isActive: true,
-  })
-  if (codes.length) {
-    const role = await Role.create({ code: `TEST_${n}`, name: `Test ${n}`, status: 'ACTIVE' })
-    for (const code of codes) {
-      const [module, action] = code.split('.')
-      const perm = await Permission.firstOrCreate(
-        { code },
-        { name: code, module, action: action ?? module, status: 'ACTIVE' }
-      )
-      await RolePermission.create({ roleId: role.id, permissionId: perm.id })
-    }
-    await UserRoleAssignment.create({ userId: user.id, roleId: role.id, isActive: true })
-  }
-  return { user, token: await capToken(user) }
-}
-
-async function capToken(user: User) {
-  const token = await User.accessTokens.create(user, ['*'])
-  return token.value!.release()
-}
+import { soMoi, taoUser } from '#tests/helpers/user'
 
 async function soToken(user: User) {
   const rows = await db.from('auth_access_tokens').where('tokenable_id', user.id)
@@ -141,7 +108,7 @@ test.group('Gán vai trò qua /api/admin/users', (group) => {
   group.each.setup(() => testUtils.db().withGlobalTransaction())
 
   const taoRole = () => {
-    const n = ++seq
+    const n = soMoi()
     return Role.create({ code: `TEST_${n}`, name: `Test ${n}`, status: 'ACTIVE' })
   }
   const layRole = async (userId: number) => {

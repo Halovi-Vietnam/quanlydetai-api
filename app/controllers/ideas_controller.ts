@@ -475,7 +475,13 @@ export default class IdeasController {
     }
   }
 
-  async councilResult({ params, request, response }: HttpContext) {
+  async councilResult({ auth, params, request, response }: HttpContext) {
+    if (!(await IdeaPermissionService.canProposeOrder(auth.use('api').user!))) {
+      return response.forbidden({
+        success: false,
+        message: 'Bạn không có quyền cập nhật kết quả hội đồng.',
+      })
+    }
     const idea = await Idea.find(params.id)
     if (!idea) return response.notFound({ success: false, message: 'Không tìm thấy ý tưởng.' })
     const payload = await request.validateUsing(councilResultValidator)

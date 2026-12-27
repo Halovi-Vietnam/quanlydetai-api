@@ -179,13 +179,7 @@ export default class IdeaCouncilScoresController {
     const user = auth.use('api').user!
     const session = await CouncilSession.find(params.sessionId)
     if (!session) return response.notFound({ success: false, message: 'Không tìm thấy phiên.' })
-    const laNguoiTao = Number(user.id) === Number(session.createdById)
-    const laThanhVien = await SessionMember.query()
-      .where('session_id', session.id)
-      .where('member_id', user.id)
-      .first()
-    const canManage = await CouncilPermissionService.canManageCouncil(user)
-    if (!laNguoiTao && !laThanhVien && !canManage) {
+    if (!(await CouncilPermissionService.canViewSession(user, session))) {
       return response.forbidden({
         success: false,
         message: 'Chỉ thành viên hội đồng hoặc người tạo phiên mới xem được phiếu đã gửi.',
@@ -200,9 +194,12 @@ export default class IdeaCouncilScoresController {
     return response.ok({ success: true, data })
   }
 
-  async result({ params, response }: HttpContext) {
+  async result({ auth, params, response }: HttpContext) {
     const session = await CouncilSession.find(params.sessionId)
     if (!session) return response.notFound({ success: false, message: 'Không tìm thấy phiên.' })
+    if (!(await CouncilPermissionService.canViewResults(auth.use('api').user!, session))) {
+      return response.forbidden({ success: false, message: 'Bạn không có quyền xem kết quả hội đồng.' })
+    }
     const si = await SessionIdea.query().where('session_id', params.sessionId).where('idea_id', params.ideaId).first()
     if (!si) return response.notFound({ success: false, message: 'Ý tưởng không thuộc phiên này.' })
     const scores = await IdeaCouncilScore.query()
@@ -258,9 +255,12 @@ export default class IdeaCouncilScoresController {
     })
   }
 
-  async results({ params, response }: HttpContext) {
+  async results({ auth, params, response }: HttpContext) {
     const session = await CouncilSession.find(params.sessionId)
     if (!session) return response.notFound({ success: false, message: 'Không tìm thấy phiên.' })
+    if (!(await CouncilPermissionService.canViewResults(auth.use('api').user!, session))) {
+      return response.forbidden({ success: false, message: 'Bạn không có quyền xem kết quả hội đồng.' })
+    }
     const sessionIdeas = await SessionIdea.query().where('session_id', params.sessionId)
     const maYTuong = sessionIdeas.map((si) => si.ideaId)
     const yTuongGoc = maYTuong.length
@@ -327,9 +327,12 @@ export default class IdeaCouncilScoresController {
     return response.ok({ success: true, data })
   }
 
-  async stats({ params, response }: HttpContext) {
+  async stats({ auth, params, response }: HttpContext) {
     const session = await CouncilSession.find(params.sessionId)
     if (!session) return response.notFound({ success: false, message: 'Không tìm thấy phiên.' })
+    if (!(await CouncilPermissionService.canViewSession(auth.use('api').user!, session))) {
+      return response.forbidden({ success: false, message: 'Bạn không có quyền xem phiên hội đồng này.' })
+    }
     const totalIdeas = session.ideaCount
     const totalMembers = session.memberCount
     const totalExpectedScores = totalIdeas * totalMembers

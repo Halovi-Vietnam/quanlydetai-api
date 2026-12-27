@@ -64,13 +64,16 @@ export default class CouncilSessionsController {
     })
   }
 
-  async show({ params, response }: HttpContext) {
+  async show({ auth, params, response }: HttpContext) {
     const session = await CouncilSession.query()
       .where('id', params.id)
       .preload('members')
       .preload('sessionIdeas')
       .first()
     if (!session) return response.notFound({ success: false, message: 'Không tìm thấy phiên hội đồng.' })
+    if (!(await CouncilPermissionService.canViewSession(auth.use('api').user!, session))) {
+      return response.forbidden({ success: false, message: 'Bạn không có quyền xem phiên hội đồng này.' })
+    }
     const members = (session.members as SessionMember[]).map((m) => ({
       id: m.id,
       memberId: m.memberId,

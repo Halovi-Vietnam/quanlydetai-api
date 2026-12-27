@@ -18,7 +18,9 @@ export default class SessionMembersController {
    * GET /api/council-sessions/:id/available-members
    * Danh sách hồ sơ khoa học chưa có trong phiên - để chọn thêm thành viên.
    */
-  async availableMembers({ params, request, response }: HttpContext) {
+  async availableMembers({ auth, params, request, response }: HttpContext) {
+    const canManage = await CouncilPermissionService.canManageCouncil(auth.use('api').user!)
+    if (!canManage) return response.forbidden({ success: false, message: 'Chỉ Phòng KH được chọn thành viên.' })
     const session = await CouncilSession.find(params.id)
     if (!session) return response.notFound({ success: false, message: 'Không tìm thấy phiên.' })
     const existingIds = (await SessionMember.query().where('session_id', params.id).select('member_id')).map((m) => m.memberId)
@@ -69,9 +71,12 @@ export default class SessionMembersController {
     return response.ok({ success: true, data })
   }
 
-  async index({ params, response }: HttpContext) {
+  async index({ auth, params, response }: HttpContext) {
     const session = await CouncilSession.find(params.id)
     if (!session) return response.notFound({ success: false, message: 'Không tìm thấy phiên.' })
+    if (!(await CouncilPermissionService.canViewSession(auth.use('api').user!, session))) {
+      return response.forbidden({ success: false, message: 'Bạn không có quyền xem phiên hội đồng này.' })
+    }
     const list = await SessionMember.query().where('session_id', params.id).orderBy('id', 'asc')
     const data = list.map((m) => ({
       id: m.id,
