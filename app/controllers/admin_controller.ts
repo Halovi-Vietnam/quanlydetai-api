@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import SystemConfig from '#models/system_config'
 import AuditLog from '#models/audit_log'
+import PermissionService from '#services/permission_service'
 import { updateConfigValidator } from '#validators/config_validator'
 
 /**
@@ -38,8 +39,16 @@ export default class AdminController {
 
   /**
    * PUT /api/admin/configs/:key
+   * Chỉ SUPER_ADMIN; SYSTEM_ADMIN có toàn quyền nhưng không sửa được cấu hình.
    */
-  async configsUpdate({ params, request, response }: HttpContext) {
+  async configsUpdate({ auth, params, request, response }: HttpContext) {
+    const roles = await PermissionService.getUserRoles(auth.use('api').user!.id)
+    if (!roles.includes('SUPER_ADMIN')) {
+      return response.forbidden({
+        success: false,
+        message: 'Chỉ Super Admin được sửa cấu hình hệ thống.',
+      })
+    }
     const config = await SystemConfig.findBy('key', params.key)
     if (!config) {
       return response.notFound({ success: false, message: 'Không tìm thấy cấu hình.' })

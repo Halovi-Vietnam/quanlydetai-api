@@ -951,7 +951,7 @@ export default class ProjectFinalService {
     const note = String(reason || '').trim()
     if (note.length < 5) throw new Error('REASON_REQUIRED')
     const roles = await PermissionService.getUserRoles(userId)
-    if (!roles.includes('ADMIN') && !roles.includes('SUPER_ADMIN')) throw new Error('FORBIDDEN')
+    if (!roles.some((c) => c === 'ADMIN' || PermissionService.isFullAccessRole(c))) throw new Error('FORBIDDEN')
     const outline = await loadOutline(outlineId)
     const row = await this.ensure(outline.id)
     const duoc = canReopenFinalMinutes({

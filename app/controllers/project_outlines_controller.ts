@@ -59,9 +59,11 @@ export default class ProjectOutlinesController {
     )
   }
 
-  /** ADMIN / SUPER_ADMIN — thao tác vận hành (mở lại nháp…). */
+  /** ADMIN / SUPER_ADMIN / SYSTEM_ADMIN — thao tác vận hành (mở lại nháp…). */
   private async isAdminHeThong(userId: number) {
-    return ScientificProfileAdminService.userHasAdminKeKhaiRole(userId)
+    if (await ScientificProfileAdminService.userHasAdminKeKhaiRole(userId)) return true
+    const roles = await PermissionService.getUserRoles(userId)
+    return roles.some((c) => PermissionService.isFullAccessRole(c))
   }
 
   private async loadFull(id: number) {

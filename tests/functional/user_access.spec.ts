@@ -6,6 +6,7 @@ import Role from '#models/role'
 import UserRoleAssignment from '#models/user_role_assignment'
 import SystemConfig from '#models/system_config'
 import IamUserService from '#services/iam_user_service'
+import PermissionService from '#services/permission_service'
 import { soMoi, taoUser } from '#tests/helpers/user'
 
 async function soToken(user: User) {
@@ -89,17 +90,31 @@ test.group('Quyền trên /api/users và /api/admin/configs', (group) => {
     ncv.assertStatus(201)
   })
 
-  test('sửa cấu hình cần system_config.update', async ({ client }) => {
+  test('SYSTEM_ADMIN có toàn quyền nhưng không sửa được cấu hình', async ({ client, assert }) => {
     await SystemConfig.create({ key: 'test.key', value: 'a' })
-    const { token: tokenXem } = await taoUser(['user.view'])
-    const { token: tokenAdmin } = await taoUser(['system_config.update', 'user.view'])
-    const url = '/api/admin/configs/test.key'
+    const { token: tokenXem } = await taoUser(['user.view', 'system_config.update'])
+    const { user: heThong, token: tokenHeThong } = await taoUser()
+    const { user: sieuCap, token: tokenSieuCap } = await taoUser()
+    for (const [user, code] of [
+      [heThong, 'SYSTEM_ADMIN'],
+      [sieuCap, 'SUPER_ADMIN'],
+    ] as const) {
+      const role = await Role.firstOrCreate({ code }, { name: code, status: 'ACTIVE' })
+      await UserRoleAssignment.create({ userId: user.id, roleId: role.id, isActive: true })
+    }
+    assert.deepEqual(await PermissionService.getUserPermissions(heThong.id), ['*'])
+    assert.include(await PermissionService.getUserIdsWithPermission('role.view'), heThong.id)
 
-    const xem = await client.get(url).bearerToken(tokenXem)
-    xem.assertStatus(200)
-    const suaBiChan = await client.put(url).bearerToken(tokenXem).json({ value: 'b' })
-    suaBiChan.assertStatus(403)
-    const sua = await client.put(url).bearerToken(tokenAdmin).json({ value: 'b' })
+    const url = '/api/admin/configs/test.key'
+    for (const token of [tokenXem, tokenHeThong, tokenSieuCap]) {
+      const xem = await client.get(url).bearerToken(token)
+      xem.assertStatus(200)
+    }
+    for (const token of [tokenXem, tokenHeThong]) {
+      const biChan = await client.put(url).bearerToken(token).json({ value: 'b' })
+      biChan.assertStatus(403)
+    }
+    const sua = await client.put(url).bearerToken(tokenSieuCap).json({ value: 'b' })
     sua.assertStatus(200)
   })
 })

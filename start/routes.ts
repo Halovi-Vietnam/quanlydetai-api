@@ -205,14 +205,12 @@ router
   .prefix('/api/users')
   .use([middleware.auth()])
 
-// --- Admin: configs & audit-logs (xem: user.view; sửa cấu hình: system_config.update)
+// --- Admin: configs & audit-logs (xem: user.view; sửa cấu hình: chỉ SUPER_ADMIN)
 router
   .group(() => {
     router.get('/configs', [AdminController, 'configsIndex'])
     router.get('/configs/:key', [AdminController, 'configsShow'])
-    router
-      .put('/configs/:key', [AdminController, 'configsUpdate'])
-      .use(middleware.permission('system_config.update'))
+    router.put('/configs/:key', [AdminController, 'configsUpdate'])
     router.get('/audit-logs', [AdminController, 'auditLogsIndex'])
   })
   .prefix('/api/admin')

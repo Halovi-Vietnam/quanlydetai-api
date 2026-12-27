@@ -16,6 +16,9 @@ export interface PermissionFilters {
   order?: 'asc' | 'desc'
 }
 
+/** Vai trò có toàn quyền. Riêng sửa cấu hình hệ thống chỉ dành cho SUPER_ADMIN. */
+const FULL_ACCESS_ROLE_CODES = ['SUPER_ADMIN', 'SYSTEM_ADMIN'] as const
+
 /**
  * Service quản lý permissions và kiểm tra quyền user.
  */
@@ -354,9 +357,13 @@ export default class PermissionService {
     return perm
   }
 
+  static isFullAccessRole(code: string | null | undefined): boolean {
+    return (FULL_ACCESS_ROLE_CODES as readonly string[]).includes(code ?? '')
+  }
+
   /**
    * Lấy danh sách permission codes mà user có (từ các role active).
-   * SUPER_ADMIN có tất cả quyền (trả về ['*']).
+   * SUPER_ADMIN và SYSTEM_ADMIN có tất cả quyền (trả về ['*']).
    */
   static async getUserPermissions(userId: number): Promise<string[]> {
     const assignments = await UserRoleAssignment.query()
@@ -364,8 +371,7 @@ export default class PermissionService {
       .where('is_active', true)
       .preload('role', (q) => q.where('status', 'ACTIVE'))
 
-    const hasSuperAdmin = assignments.some((a) => a.role?.code === 'SUPER_ADMIN')
-    if (hasSuperAdmin) return ['*']
+    if (assignments.some((a) => this.isFullAccessRole(a.role?.code))) return ['*']
 
     const roleIds = assignments.map((a) => a.roleId).filter(Boolean)
     if (roleIds.length === 0) return []
@@ -406,7 +412,7 @@ export default class PermissionService {
 
   /**
    * Lấy danh sách userId có permission (dùng cho thông báo theo quyền).
-   * Khớp code chính xác, hoặc wildcard module.* / * trên role, hoặc SUPER_ADMIN.
+   * Khớp code chính xác, hoặc wildcard module.* / * trên role, hoặc vai trò toàn quyền.
    */
   static async getUserIdsWithPermission(permissionCode: string): Promise<number[]> {
     const [module] = permissionCode.split('.')
@@ -426,8 +432,8 @@ export default class PermissionService {
       rids = [...new Set(rolePermRows.map((r) => r.roleId))]
     }
 
-    const superAdminRole = await Role.query().where('code', 'SUPER_ADMIN').first()
-    if (superAdminRole) rids = [...new Set([...rids, superAdminRole.id])]
+    const fullAccessRoles = await Role.query().whereIn('code', [...FULL_ACCESS_ROLE_CODES])
+    rids = [...new Set([...rids, ...fullAccessRoles.map((r) => r.id)])]
     if (!rids.length) return []
 
     const assignments = await UserRoleAssignment.query()
