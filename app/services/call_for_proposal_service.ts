@@ -766,7 +766,11 @@ export default class CallForProposalService {
     codes: string[],
     params: { page: number; perPage: number; keyword: string; excludeCfpId: number | null }
   ) {
-    const q = ProjectProposal.query().preload('projectProcessType').orderBy('updated_at', 'desc')
+    // Chỉ đề xuất đã duyệt Hợp lệ mới được gắn vào thông báo tuyển chọn
+    const q = ProjectProposal.query()
+      .where('status', 'HOP_LE')
+      .preload('projectProcessType')
+      .orderBy('updated_at', 'desc')
     if (params.excludeCfpId != null) {
       q.where((b) => {
         b.whereNull('call_for_proposal_id').orWhereNot('call_for_proposal_id', params.excludeCfpId!)
@@ -844,6 +848,18 @@ export default class CallForProposalService {
     const rows = await ProjectProposal.query().whereIn('id', ids).preload('projectProcessType')
     if (rows.length !== ids.length) {
       return { ok: false as const, message: 'Có nhiệm vụ không còn trong danh sách đề xuất.' }
+    }
+
+    const chuaHopLe = rows.filter((p) => p.status !== 'HOP_LE')
+    if (chuaHopLe.length) {
+      const ten = chuaHopLe
+        .slice(0, 3)
+        .map((p) => p.code)
+        .join(', ')
+      return {
+        ok: false as const,
+        message: `Chỉ gắn được đề xuất đã duyệt hợp lệ (${ten}).`,
+      }
     }
 
     const { ids: qtIds, codes } = await this.maQtCuaThongBao(cfp)
