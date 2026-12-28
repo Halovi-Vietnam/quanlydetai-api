@@ -5,6 +5,7 @@ import ScientificProfile from '#models/scientific_profile'
 import PersonalProfile from '#models/personal_profile'
 import Staff from '#models/staff'
 import Student from '#models/student'
+import User from '#models/user'
 import ProfileLanguage from '#models/profile_language'
 import ProfileAttachment from '#models/profile_attachment'
 import Publication from '#models/publication'
@@ -721,9 +722,10 @@ export default class ProfileController {
       return response.notFound({ success: false, message: 'Không tìm thấy hồ sơ.' })
     }
 
-    const [personal, staff] = await Promise.all([
+    const [personal, staff, user] = await Promise.all([
       PersonalProfile.query().where('user_id', sci.userId).first(),
       Staff.query().where('user_id', sci.userId).first(),
+      User.query().where('id', sci.userId).preload('department').first(),
     ])
 
     const hocHam = getScientificProfileAcademicTitleLabel(sci.academicTitle) || ''
@@ -758,7 +760,16 @@ export default class ProfileController {
         null,
       phone: personal?.phone || sci.phone || staff?.phone || null,
       email: sci.workEmail || personal?.workEmail || personal?.personalEmail || staff?.email || null,
-      organization: sci.organization || staff?.departmentName || null,
+      // Ưu tiên đơn vị công tác (Khoa/Phòng) trước tên trường/cơ quan chủ quản
+      organization:
+        sci.departmentUnit?.name ||
+        sci.faculty ||
+        sci.department ||
+        staff?.departmentName ||
+        user?.department?.name ||
+        user?.unit ||
+        sci.organization ||
+        null,
       workAddress:
         personal?.address ||
         staff?.currentAddress ||

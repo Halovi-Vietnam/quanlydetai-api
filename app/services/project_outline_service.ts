@@ -537,6 +537,9 @@ export default class ProjectOutlineService {
       })
     }
 
+    const ownerProfile = proposal.members?.length
+      ? null
+      : await ScientificProfile.findBy('user_id', proposal.ownerId)
     const sourceMembers: Array<{
       profileId?: number | null
       studentId?: number | null
@@ -550,9 +553,9 @@ export default class ProjectOutlineService {
       ? proposal.members
       : [
           {
-            profileId: null,
+            profileId: ownerProfile?.id ?? null,
             studentId: null,
-            departmentId: null,
+            departmentId: ownerProfile?.departmentId ?? null,
             fullName: proposal.ownerName,
             memberOrder: 1,
             role: 'PRINCIPAL',
