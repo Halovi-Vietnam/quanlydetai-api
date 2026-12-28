@@ -261,8 +261,8 @@ export default class CallForProposalService {
       throw new Error('INVALID_STATUS')
     }
     this.assertDeadlineMin10Days(cfp.deadlineAt.setZone(CFP_TIMEZONE).toISODate()!)
-    const laLanhDao = await PermissionService.userHasPermission(userId, 'cfp.approve')
-    cfp.status = laLanhDao ? 'PENDING_BGH' : 'PENDING_TRUONG_PHONG'
+    // Trình BGH duyệt chuyển thẳng sang Chờ ban giám hiệu (M3-TB-06)
+    cfp.status = 'PENDING_BGH'
     cfp.submittedAt = DateTime.local()
     cfp.returnReason = null
     await cfp.save()
@@ -270,10 +270,8 @@ export default class CallForProposalService {
 
     await NotificationService.pushToPermission('cfp.approve', {
       type: 'SYSTEM',
-      title: laLanhDao ? 'Thông báo tuyển chọn chờ BGH' : 'Thông báo tuyển chọn chờ trưởng phòng',
-      message: laLanhDao
-        ? `"${cfp.title}" đã được trình BGH.`
-        : `"${cfp.title}" do chuyên viên trình, cần trưởng phòng duyệt trước khi sang BGH.`,
+      title: 'Thông báo tuyển chọn chờ BGH',
+      message: `"${cfp.title}" đã được trình BGH.`,
       link: LINK_DETAIL(cfp.id),
     })
     return cfp
