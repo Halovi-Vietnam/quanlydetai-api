@@ -230,6 +230,15 @@ export default class ProfileController {
     await profile.load((loader) =>
       loader.load('languages').load('attachments').load('departmentUnit')
     )
+    // Đồng bộ họ tên và đơn vị sang bảng users để các module khác khớp hồ sơ
+    if (payload.fullName || deptFields.departmentId != null || deptFields.faculty) {
+      if (payload.fullName) user.fullName = payload.fullName
+      if (deptFields.departmentId != null || deptFields.faculty) {
+        user.departmentId = deptFields.departmentId
+        user.unit = deptFields.faculty ?? user.unit
+      }
+      await user.save()
+    }
     await this.attachAccessiblePublications(profile)
     return response.created({ success: true, data: this.serializeProfile(profile) })
   }
@@ -494,6 +503,25 @@ export default class ProfileController {
       profile.useTransaction(trx)
       profile.merge(updates)
       await profile.save()
+
+      // Đồng bộ họ tên và đơn vị công tác sang bảng users (không đụng email)
+      if (
+        updates.fullName !== undefined ||
+        updates.departmentId !== undefined ||
+        updates.faculty !== undefined
+      ) {
+        user.useTransaction(trx)
+        if (typeof updates.fullName === 'string' && updates.fullName.trim()) {
+          user.fullName = updates.fullName.trim()
+        }
+        if (updates.departmentId !== undefined) {
+          user.departmentId = (updates.departmentId as number | null) ?? null
+        }
+        if (updates.faculty !== undefined) {
+          user.unit = (updates.faculty as string | null) ?? null
+        }
+        await user.save()
+      }
 
       /**
        * Nếu FE gửi `languages` (kể cả mảng rỗng) thì replace toàn bộ.
