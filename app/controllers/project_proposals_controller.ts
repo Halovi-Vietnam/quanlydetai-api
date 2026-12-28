@@ -240,9 +240,9 @@ export default class ProjectProposalsController {
     )
   }
 
-  /** PKH duyệt được cả hồ sơ đang chờ Khoa, không bắt buộc trưởng đơn vị xác nhận trước. */
+  /** PKH chỉ duyệt/bổ sung/loại sau khi Khoa đã duyệt sang Chờ PKH. */
   private pkhCoTheDuyet(status: string) {
-    return status === 'SUBMITTED' || status === 'CHO_PKH' || status === 'UNIT_REVIEWED'
+    return status === 'CHO_PKH' || status === 'UNIT_REVIEWED'
   }
 
   private async assertAdjustmentExtend(userId: number) {
@@ -836,7 +836,7 @@ export default class ProjectProposalsController {
     if (!this.pkhCoTheDuyet(proposal.status)) {
       return response.badRequest({
         success: false,
-        message: 'Chỉ xác nhận hợp lệ hồ sơ đang chờ Khoa hoặc chờ PKH.',
+        message: 'Chỉ xác nhận hợp lệ hồ sơ đang chờ PKH.',
       })
     }
     const from = proposal.status
@@ -866,7 +866,7 @@ export default class ProjectProposalsController {
     if (!this.pkhCoTheDuyet(proposal.status)) {
       return response.badRequest({
         success: false,
-        message: 'Chỉ yêu cầu bổ sung hồ sơ đang chờ Khoa hoặc chờ PKH.',
+        message: 'Chỉ yêu cầu bổ sung hồ sơ đang chờ PKH.',
       })
     }
     const payload = await request.validateUsing(requestSupplementValidator)
@@ -999,7 +999,7 @@ export default class ProjectProposalsController {
     if (!this.pkhCoTheDuyet(proposal.status) && proposal.status !== 'YEU_CAU_BS') {
       return response.badRequest({
         success: false,
-        message: 'Chỉ loại hồ sơ đang chờ Khoa, chờ PKH hoặc yêu cầu bổ sung.',
+        message: 'Chỉ loại hồ sơ đang chờ PKH hoặc yêu cầu bổ sung.',
       })
     }
     const payload = await request.validateUsing(rejectByPkhValidator)
