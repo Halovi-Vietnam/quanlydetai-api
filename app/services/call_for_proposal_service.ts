@@ -39,6 +39,8 @@ import { randomUUID } from 'node:crypto'
 
 const LINK_LIST = '/projects/call-for-proposals'
 const LINK_DETAIL = (id: number) => `/projects/call-for-proposals/${id}`
+// Múi giờ nghiệp vụ VN: tránh server UTC lưu 23:59Z làm trình duyệt UTC+7 bị lệch +1 ngày
+const CFP_TIMEZONE = 'Asia/Ho_Chi_Minh'
 
 export type CfpWritePayload = {
   title: string
@@ -58,11 +60,11 @@ export type CfpWritePayload = {
 export default class CallForProposalService {
   /** Deadline phải ≥ hôm nay + 10 ngày (đầu ngày). */
   static assertDeadlineMin10Days(deadlineIso: string) {
-    const d = DateTime.fromISO(deadlineIso, { zone: 'local' }).startOf('day')
+    const d = DateTime.fromISO(deadlineIso, { zone: CFP_TIMEZONE }).startOf('day')
     if (!d.isValid) {
       throw new Error('INVALID_DEADLINE')
     }
-    const min = DateTime.local().startOf('day').plus({ days: 10 })
+    const min = DateTime.now().setZone(CFP_TIMEZONE).startOf('day').plus({ days: 10 })
     if (d < min) {
       throw new Error('DEADLINE_TOO_SOON')
     }
@@ -70,7 +72,7 @@ export default class CallForProposalService {
   }
 
   static parseDeadline(deadlineIso: string): DateTime {
-    const d = DateTime.fromISO(deadlineIso, { zone: 'local' })
+    const d = DateTime.fromISO(deadlineIso, { zone: CFP_TIMEZONE })
     if (!d.isValid) throw new Error('INVALID_DEADLINE')
     // Nếu chỉ có ngày → end of day
     if (/^\d{4}-\d{2}-\d{2}$/.test(deadlineIso.trim())) {
@@ -143,7 +145,7 @@ export default class CallForProposalService {
       title: cfp.title,
       periodKind: cfp.periodKind,
       periodLabel: cfp.periodLabel,
-      deadlineAt: cfp.deadlineAt?.toISO() ?? null,
+      deadlineAt: cfp.deadlineAt?.setZone(CFP_TIMEZONE).toISO() ?? null,
       levels: cfp.levels ?? [],
       projectProcessTypeIds: typeIds,
       projectProcessTypes,
@@ -168,7 +170,7 @@ export default class CallForProposalService {
     if (opts?.includePeriod && period) {
       data.submissionPeriod = {
         id: Number(period.id),
-        deadlineAt: period.deadlineAt?.toISO() ?? null,
+        deadlineAt: period.deadlineAt?.setZone(CFP_TIMEZONE).toISO() ?? null,
         status: period.status,
         closedAt: period.closedAt?.toISO() ?? null,
         isAccepting: period.isAcceptingNow(),
@@ -258,7 +260,7 @@ export default class CallForProposalService {
     if (cfp.status !== 'DRAFT' && cfp.status !== 'RETURNED') {
       throw new Error('INVALID_STATUS')
     }
-    this.assertDeadlineMin10Days(cfp.deadlineAt.toISODate()!)
+    this.assertDeadlineMin10Days(cfp.deadlineAt.setZone(CFP_TIMEZONE).toISODate()!)
     const laLanhDao = await PermissionService.userHasPermission(userId, 'cfp.approve')
     cfp.status = laLanhDao ? 'PENDING_BGH' : 'PENDING_TRUONG_PHONG'
     cfp.submittedAt = DateTime.local()
@@ -341,7 +343,7 @@ export default class CallForProposalService {
     data: { officialDocNo: string; officialDocDate: string; signedFileUrl?: string | null }
   ) {
     if (cfp.status !== 'APPROVED') throw new Error('INVALID_STATUS')
-    const docDate = DateTime.fromISO(data.officialDocDate, { zone: 'local' })
+    const docDate = DateTime.fromISO(data.officialDocDate, { zone: CFP_TIMEZONE })
     if (!docDate.isValid) throw new Error('INVALID_DOC_DATE')
 
     await db.transaction(async (trx) => {
@@ -485,7 +487,7 @@ export default class CallForProposalService {
         await NotificationService.pushMany(userIds, {
           type: 'SYSTEM',
           title: 'Thông báo tuyển chọn đề tài đã phát hành',
-          message: `${cfp.title} — hạn nộp: ${cfp.deadlineAt.toFormat('dd/MM/yyyy')}`,
+          message: `${cfp.title} — hạn nộp: ${cfp.deadlineAt.setZone(CFP_TIMEZONE).toFormat('dd/MM/yyyy')}`,
           link: `/projects/call-for-proposals/news/${cfp.id}`,
         })
       }
@@ -494,7 +496,7 @@ export default class CallForProposalService {
       let mailFailed = 0
       if (MailService.isConfigured()) {
         const subject = `[KH&CN] ${cfp.title}`
-        const body = `Thông báo tuyển chọn đề tài đã phát hành.\n\n${cfp.title}\nHạn nộp: ${cfp.deadlineAt.toFormat('dd/MM/yyyy')}\nSố VB: ${cfp.officialDocNo || '—'}\n\nVui lòng đăng nhập hệ thống để xem chi tiết.`
+        const body = `Thông báo tuyển chọn đề tài đã phát hành.\n\n${cfp.title}\nHạn nộp: ${cfp.deadlineAt.setZone(CFP_TIMEZONE).toFormat('dd/MM/yyyy')}\nSố VB: ${cfp.officialDocNo || '—'}\n\nVui lòng đăng nhập hệ thống để xem chi tiết.`
 
         // Email đã gửi thành công trước đó — bỏ qua khi resume
         const alreadySent = await EmailLog.query()
