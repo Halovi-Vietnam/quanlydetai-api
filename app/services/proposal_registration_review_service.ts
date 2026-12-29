@@ -12,6 +12,7 @@ import ProjectOutlineMember from '#models/project_outline_member'
 import PermissionService from '#services/permission_service'
 import NotificationService from '#services/notification_service'
 import EmailLogService from '#services/email_log_service'
+import OutlinePrincipalService from '#services/outline_principal_service'
 import ProjectOutlineService from '#services/project_outline_service'
 import { LoiHoSoDangKy } from '#services/proposal_registration_service'
 import {
@@ -481,13 +482,18 @@ export default class ProposalRegistrationReviewService {
       outline = await ProjectOutlineService.createFromProposal(nhiemVu, actorId)
     }
     const batDau = DateTime.now().startOf('day')
+    // Cùng một người: giữ đơn vị đã chốt trên đề xuất, vì đơn đăng ký chụp đơn vị tại lúc đăng ký.
+    // Khác người đề xuất: dùng đơn vị của người được giao (tổ chức chủ trì: NEED BA CONFIRMATION).
+    const donVi =
+      (Number(don.ownerId) === Number(nhiemVu.ownerId) && nhiemVu.ownerUnit?.trim()) ||
+      don.ownerUnit
     outline.ownerId = don.ownerId
     outline.ownerName = don.ownerName
     outline.ownerEmail = don.ownerEmail
-    outline.ownerUnit = don.ownerUnit
+    outline.ownerUnit = donVi
     outline.requestedBudget = Number(don.proposedBudget || 0)
-    outline.hostUnit = don.ownerUnit
-    if (don.ownerUnit?.trim()) {
+    outline.hostUnit = donVi
+    if (donVi?.trim()) {
       outline.hostOrganization = {
         ...(outline.hostOrganization || {
           name: '',
@@ -498,13 +504,14 @@ export default class ProposalRegistrationReviewService {
           experienceHtml: null,
           teamCapacityHtml: null,
         }),
-        name: don.ownerUnit.trim(),
+        name: donVi.trim(),
       }
     }
     outline.startDate = batDau
     outline.endDate = batDau.plus({ months: Number(don.durationMonths || 1) }).minus({ days: 1 })
     await outline.save()
 
+    const hoSoChu = await ScientificProfile.findBy('user_id', don.ownerId)
     const thanhVien = await ProposalRegistrationMember.query()
       .where('proposal_registration_id', don.id)
       .orderBy('member_order', 'asc')
@@ -512,7 +519,13 @@ export default class ProposalRegistrationReviewService {
       outline.id,
       thanhVien.length
         ? thanhVien.map((m) => ({
-            profileId: m.profileId,
+            profileId:
+              m.profileId ??
+              (m.role === 'PRINCIPAL' &&
+              !m.studentId &&
+              OutlinePrincipalService.cungTen(m.fullName, don.ownerName)
+                ? (hoSoChu?.id ?? null)
+                : null),
             studentId: m.studentId,
             departmentId: m.departmentId,
             fullName: m.fullName,
@@ -526,6 +539,7 @@ export default class ProposalRegistrationReviewService {
           }))
         : [
             {
+              profileId: hoSoChu?.id ?? null,
               fullName: don.ownerName,
               memberOrder: 1,
               role: 'PRINCIPAL',

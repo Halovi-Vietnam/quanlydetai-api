@@ -2,10 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { DateTime } from 'luxon'
 import { normalizeOptionalHttpUrl } from '#utils/optional_http_url'
 import ScientificProfile from '#models/scientific_profile'
-import PersonalProfile from '#models/personal_profile'
-import Staff from '#models/staff'
 import Student from '#models/student'
-import User from '#models/user'
 import ProfileLanguage from '#models/profile_language'
 import ProfileAttachment from '#models/profile_attachment'
 import Publication from '#models/publication'
@@ -14,6 +11,7 @@ import Field from '#models/field'
 import Specialization from '#models/specialization'
 import db from '@adonisjs/lucid/services/db'
 import NotificationService from '#services/notification_service'
+import OutlinePrincipalService from '#services/outline_principal_service'
 import ResearchOutputTypeService from '#services/research_output_type_service'
 import OpenAlexService from '#services/openalex_service'
 import { formatPublishedAtForResponse } from '#utils/publication_date_helper'
@@ -722,62 +720,7 @@ export default class ProfileController {
       return response.notFound({ success: false, message: 'Không tìm thấy hồ sơ.' })
     }
 
-    const [personal, staff, user] = await Promise.all([
-      PersonalProfile.query().where('user_id', sci.userId).first(),
-      Staff.query().where('user_id', sci.userId).first(),
-      User.query().where('id', sci.userId).preload('department').first(),
-    ])
-
-    const hocHam = getScientificProfileAcademicTitleLabel(sci.academicTitle) || ''
-    const hocVi =
-      getScientificProfileDegreeLabel(sci.degree) ||
-      personal?.academicDegree ||
-      staff?.professionalDegree ||
-      ''
-    const academicTitleDegree = [hocHam, hocVi].filter(Boolean).join(' / ') || null
-
-    const gender = sci.gender || personal?.gender || staff?.gender || null
-    const dateOfBirth =
-      sci.dateOfBirth?.toISODate() ||
-      personal?.dateOfBirth?.toISODate() ||
-      staff?.dateOfBirth?.toISODate() ||
-      null
-
-    const data = {
-      profileId: sci.id,
-      fullName: sci.fullName || personal?.fullName || staff?.fullName || null,
-      identityNumber: personal?.identityNumber || staff?.identityNumber || null,
-      dateOfBirth,
-      gender,
-      academicTitleDegree,
-      professionalTitle:
-        sci.currentTitle || personal?.professionalQualification || staff?.currentJob || null,
-      position:
-        sci.managementRole ||
-        personal?.positionTitle ||
-        staff?.positionTitle ||
-        staff?.concurrentPosition ||
-        null,
-      phone: personal?.phone || sci.phone || staff?.phone || null,
-      email: sci.workEmail || personal?.workEmail || personal?.personalEmail || staff?.email || null,
-      // Ưu tiên đơn vị công tác (Khoa/Phòng) trước tên trường/cơ quan chủ quản
-      organization:
-        sci.departmentUnit?.name ||
-        sci.faculty ||
-        sci.department ||
-        staff?.departmentName ||
-        user?.department?.name ||
-        user?.unit ||
-        sci.organization ||
-        null,
-      workAddress:
-        personal?.address ||
-        staff?.currentAddress ||
-        staff?.permanentAddress ||
-        [sci.faculty, sci.departmentUnit?.name || sci.department].filter(Boolean).join(', ') ||
-        null,
-    }
-
+    const data = await OutlinePrincipalService.tuHoSo(sci)
     return response.ok({ success: true, data })
   }
 
