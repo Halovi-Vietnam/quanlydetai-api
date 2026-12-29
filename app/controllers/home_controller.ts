@@ -27,7 +27,7 @@ const IDEA_STATUS_LABELS: Record<string, string> = {
 const PROPOSAL_STATUS_LABELS: Record<string, string> = {
   DRAFT: 'Nháp',
   SUBMITTED: 'Chờ duyệt',
-  CHO_PKH: 'Chờ PKH',
+  CHO_PKH: 'Chờ BGH',
   APPROVED: 'Đang thực hiện',
   REJECTED: 'Không phê duyệt',
   WITHDRAWN: 'Đã rút',
@@ -106,9 +106,14 @@ export default class HomeController {
     }> = []
 
     if (hasPhongKH) {
+      const laBgh = await PermissionService.laBghDuyetDeXuat(user.id)
       const [proposalsPendingRow, ideasPendingRow, projectsManagingRow, registrationRow] =
         await Promise.all([
-          ProjectProposal.query().where('status', 'SUBMITTED').count('*', 'total').first(),
+          // BGH chỉ xử lý được hồ sơ Khoa đã duyệt
+          ProjectProposal.query()
+            .where('status', laBgh ? 'CHO_PKH' : 'SUBMITTED')
+            .count('*', 'total')
+            .first(),
           Idea.query().where('status', 'SUBMITTED').count('*', 'total').first(),
           ProjectProposal.query().where('status', 'APPROVED').count('*', 'total').first(),
           CouncilSession.query().where('status', 'OPEN').count('*', 'total').first(),
@@ -322,9 +327,9 @@ export default class HomeController {
 
     if (coDuyet) {
       const ideasPending = await Idea.query().where('status', 'SUBMITTED').limit(5)
-      const proposalsPending = await ProjectProposal.query()
-        .whereIn('status', ['SUBMITTED', 'CHO_PKH'])
-        .limit(3)
+      const proposalsPending = (await PermissionService.laBghDuyetDeXuat(user.id))
+        ? await ProjectProposal.query().where('status', 'CHO_PKH').limit(3)
+        : []
       const sessionsOpen = coChamHoiDong ? await layPhienDangCham() : []
       data = [
         ...ideasPending.slice(0, 1).map((i) => ({
@@ -348,7 +353,7 @@ export default class HomeController {
           dueDate: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19) + 'Z',
           status: 'PENDING' as const,
           priority: 'MEDIUM' as const,
-          link: '/projects/proposals/review',
+          link: `/projects/register?id=${p.id}`,
         })),
       ].filter(Boolean) as TaskItem[]
       if (data.length === 0) {
@@ -363,16 +368,6 @@ export default class HomeController {
             status: 'PENDING',
             priority: 'HIGH',
             link: '/ideas/review',
-          },
-          {
-            id: 'task2',
-            type: 'DUYET_DE_XUAT',
-            title: 'Duyệt đề xuất đề tài',
-            relatedModule: 'PROJECT',
-            dueDate: '2025-12-15T00:00:00Z',
-            status: 'PENDING',
-            priority: 'MEDIUM',
-            link: '/projects/proposals/review',
           },
         ]
       }

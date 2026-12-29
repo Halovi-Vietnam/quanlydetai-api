@@ -405,6 +405,32 @@ export default class PermissionService {
   }
 
   /**
+   * BGH duyệt đề xuất sau khi Khoa xác nhận.
+   * PKH và Trưởng đơn vị có thể được gán kèm project.approve nên phải loại ra.
+   */
+  static async laBghDuyetDeXuat(userId: number): Promise<boolean> {
+    const perms = await this.getUserPermissions(userId)
+    if (perms.includes('*')) return true
+    return (
+      perms.includes('project.approve') &&
+      !this.QUYEN_KHONG_PHAI_BGH.some((code) => perms.includes(code))
+    )
+  }
+
+  /** Người nhận thông báo đề xuất chờ BGH (không gồm SUPER_ADMIN). */
+  static async layIdBghDuyetDeXuat(): Promise<number[]> {
+    const ids = await this.getUserIdsWithPermission('project.approve')
+    const loaiTru = new Set(await this.getUserIdsWithAnyPermission([...this.QUYEN_KHONG_PHAI_BGH]))
+    return ids.filter((id) => !loaiTru.has(id))
+  }
+
+  private static readonly QUYEN_KHONG_PHAI_BGH = [
+    'project.review',
+    'project.selection_manage',
+    'project.assign_reviewer',
+  ]
+
+  /**
    * Lấy danh sách userId có permission (dùng cho thông báo theo quyền).
    * Khớp code chính xác, hoặc wildcard module.* / * trên role, hoặc SUPER_ADMIN.
    */
