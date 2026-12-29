@@ -184,8 +184,10 @@ export default class IdeaCouncilScoresController {
       .where('session_id', session.id)
       .where('member_id', user.id)
       .first()
-    const canManage = await CouncilPermissionService.canManageCouncil(user)
-    if (!laNguoiTao && !laThanhVien && !canManage) {
+    const canViewAll =
+      (await CouncilPermissionService.canViewCouncil(user)) ||
+      (await CouncilPermissionService.canManageCouncil(user))
+    if (!laNguoiTao && !laThanhVien && !canViewAll) {
       return response.forbidden({
         success: false,
         message: 'Chỉ thành viên hội đồng hoặc người tạo phiên mới xem được phiếu đã gửi.',
