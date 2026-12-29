@@ -91,3 +91,11 @@ export async function resolveDepartmentFields(input: {
     faculty: mapped.faculty,
   }
 }
+
+/** Nhãn hiển thị theo hồ sơ đã lưu; tài khoản chỉ là fallback như nghiệp vụ gốc. */
+export function resolveEffectiveProfileUnit(
+  profile: { departmentUnit?: { name: string } | null; faculty?: string | null } | null,
+  fallbackUnit: string
+): string {
+  return profile?.departmentUnit?.name?.trim() || profile?.faculty?.trim() || fallbackUnit.trim()
+}
