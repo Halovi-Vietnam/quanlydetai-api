@@ -2,6 +2,8 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { DateTime } from 'luxon'
 import { normalizeOptionalHttpUrl } from '#utils/optional_http_url'
 import ScientificProfile from '#models/scientific_profile'
+import type User from '#models/user'
+import { resolveUserUnitLabel } from '#utils/user_unit'
 import PersonalProfile from '#models/personal_profile'
 import Staff from '#models/staff'
 import Student from '#models/student'
@@ -24,6 +26,8 @@ import { updateProfileValidator } from '#validators/scientific_profile_validator
 import { listUdnAffiliationUnitsForSelect } from '#constants/udn_affiliation_units'
 import {
   resolveDepartmentFields,
+  resolveEffectiveProfileUnit,
+  type ResolvedOrganizationFields,
   resolveOrganizationFields,
 } from '#services/profile_unit_sync_service'
 import {
@@ -149,7 +153,7 @@ export default class ProfileController {
       return response.ok({ success: true, data: null })
     }
     await this.attachAccessiblePublications(profile)
-    return response.ok({ success: true, data: this.serializeProfile(profile) })
+    return response.ok({ success: true, data: await this.serializeMyProfile(profile, user) })
   }
 
   /**
@@ -165,11 +169,11 @@ export default class ProfileController {
     if (profile) {
       await profile.load('departmentUnit')
       await this.attachAccessiblePublications(profile)
-      return response.ok({ success: true, data: this.serializeProfile(profile) })
+      return response.ok({ success: true, data: await this.serializeMyProfile(profile, user) })
     }
     const payload = await createProfileValidator.validate(this.getParsedBody(request))
     const orgId = payload.organizationId ?? payload.organization_id
-    let orgFields: { organization: string; organizationId: string | null }
+    let orgFields: ResolvedOrganizationFields
     try {
       orgFields = resolveOrganizationFields({
         organization: payload.organization,
@@ -230,17 +234,17 @@ export default class ProfileController {
     await profile.load((loader) =>
       loader.load('languages').load('attachments').load('departmentUnit')
     )
-    // Đồng bộ họ tên và đơn vị sang bảng users để các module khác khớp hồ sơ
+    // Giữ nghiệp vụ gốc: đồng bộ họ tên và đơn vị công tác; không đổi email đăng nhập.
     if (payload.fullName || deptFields.departmentId != null || deptFields.faculty) {
-      if (payload.fullName) user.fullName = payload.fullName
+      if (payload.fullName) user.fullName = payload.fullName.trim()
       if (deptFields.departmentId != null || deptFields.faculty) {
         user.departmentId = deptFields.departmentId
-        user.unit = deptFields.faculty ?? user.unit
+        user.unit = deptFields.faculty
       }
       await user.save()
     }
     await this.attachAccessiblePublications(profile)
-    return response.created({ success: true, data: this.serializeProfile(profile) })
+    return response.created({ success: true, data: await this.serializeMyProfile(profile, user) })
   }
 
   /**
@@ -290,7 +294,7 @@ export default class ProfileController {
       try {
         const orgFields = resolveOrganizationFields({
           organization: payload.organization ?? profile.organization,
-          organizationId: orgIdInput ?? profile.organizationId,
+          organizationId: orgIdInput ?? (payload.organization === undefined ? profile.organizationId : undefined),
         })
         updates.organization = orgFields.organization
         updates.organizationId = orgFields.organizationId
@@ -305,14 +309,14 @@ export default class ProfileController {
       }
     }
 
-    const deptIdInput = payload.departmentId ?? payload.department_id
+    const deptIdInput = payload.departmentId !== undefined ? payload.departmentId : payload.department_id
     if (payload.faculty !== undefined || deptIdInput !== undefined) {
       try {
         const deptFields = await resolveDepartmentFields({
           faculty:
-            payload.faculty !== undefined ? payload.faculty : profile.faculty,
+            payload.faculty !== undefined ? payload.faculty : deptIdInput === null ? null : profile.faculty,
           departmentId:
-            deptIdInput !== undefined ? deptIdInput : profile.departmentId,
+            deptIdInput !== undefined ? deptIdInput : payload.faculty !== undefined ? undefined : profile.departmentId,
         })
         updates.faculty = deptFields.faculty
         updates.departmentId = deptFields.departmentId
@@ -373,7 +377,7 @@ export default class ProfileController {
       }
     }
 
-    const academicTitleYearInput = payload.academicTitleYear ?? payload.academic_title_year
+    const academicTitleYearInput = payload.academicTitleYear !== undefined ? payload.academicTitleYear : payload.academic_title_year
     if (academicTitleYearInput !== undefined) {
       updates.academicTitleYear =
         academicTitleYearInput === null ? null : Number(academicTitleYearInput)
@@ -391,7 +395,7 @@ export default class ProfileController {
       updates.undergraduateInstitution = payload.undergraduateInstitution ?? null
     if (payload.undergraduateYear !== undefined)
       updates.undergraduateYear =
-        payload.undergraduateYear === null || payload.undergraduateYear === ''
+        payload.undergraduateYear === null
           ? null
           : Number(payload.undergraduateYear)
     if (payload.undergraduateMajor !== undefined)
@@ -504,7 +508,7 @@ export default class ProfileController {
       profile.merge(updates)
       await profile.save()
 
-      // Đồng bộ họ tên và đơn vị công tác sang bảng users (không đụng email)
+      // Đồng bộ cùng transaction để hồ sơ, tài khoản và các module sau dùng cùng đơn vị.
       if (
         updates.fullName !== undefined ||
         updates.departmentId !== undefined ||
@@ -559,7 +563,7 @@ export default class ProfileController {
     })
     await profile.save()
     await this.attachAccessiblePublications(profile)
-    return response.ok({ success: true, data: this.serializeProfile(profile) })
+    return response.ok({ success: true, data: await this.serializeMyProfile(profile, user) })
   }
 
   /**
@@ -649,7 +653,7 @@ export default class ProfileController {
     await NotificationService.notifyProfileSubmitted(profile.id, profile.fullName)
     await profile.load((loader) => loader.load('languages').load('attachments').load('departmentUnit'))
     await this.attachAccessiblePublications(profile)
-    return response.ok({ success: true, message: 'Đã gửi hồ sơ để xác thực.', data: this.serializeProfile(profile) })
+    return response.ok({ success: true, message: 'Đã gửi hồ sơ để xác thực.', data: await this.serializeMyProfile(profile, user) })
   }
 
   /**
@@ -912,6 +916,14 @@ export default class ProfileController {
   }
 
   /** Dùng chung cho response profile (có thể gọi từ ProfilesController). */
+  private async serializeMyProfile(profile: ScientificProfile, user: User) {
+    const data = this.serializeProfile(profile)
+    return {
+      ...data,
+      effectiveUnit: resolveEffectiveProfileUnit(profile, await resolveUserUnitLabel(user)),
+    }
+  }
+
   serializeProfile(p: ScientificProfile) {
     const dept = p.departmentUnit
     return {
