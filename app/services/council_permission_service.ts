@@ -2,13 +2,24 @@ import User from '#models/user'
 import PermissionService from '#services/permission_service'
 
 /**
- * Kiểm tra quyền quản lý phiên hội đồng - CHỈ dùng IAM permission.
+ * Kiểm tra quyền thao tác phiên hội đồng - CHỈ dùng IAM permission.
  */
 export default class CouncilPermissionService {
-  static async canManageCouncil(user: User): Promise<boolean> {
-    // Chỉ cho phép tạo/quản lý phiên khi có quyền council.create hoặc council.update (không gộp council.view)
-    const hasCreate = await PermissionService.userHasPermission(user.id, 'council.create')
-    if (hasCreate) return true
+  static async canViewCouncil(user: User): Promise<boolean> {
+    return PermissionService.userHasPermission(user.id, 'council.view')
+  }
+
+  static async canCreateCouncil(user: User): Promise<boolean> {
+    return PermissionService.userHasPermission(user.id, 'council.create')
+  }
+
+  static async canUpdateCouncil(user: User): Promise<boolean> {
     return PermissionService.userHasPermission(user.id, 'council.update')
+  }
+
+  static async canManageCouncil(user: User): Promise<boolean> {
+    const hasCreate = await this.canCreateCouncil(user)
+    if (hasCreate) return true
+    return this.canUpdateCouncil(user)
   }
 }

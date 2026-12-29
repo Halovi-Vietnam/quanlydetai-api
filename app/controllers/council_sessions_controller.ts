@@ -97,8 +97,8 @@ export default class CouncilSessionsController {
 
   async store({ auth, request, response }: HttpContext) {
     const user = auth.use('api').user!
-    const canManage = await CouncilPermissionService.canManageCouncil(user)
-    if (!canManage) return response.forbidden({ success: false, message: 'Chỉ Phòng KH được tạo phiên.' })
+    const canCreate = await CouncilPermissionService.canCreateCouncil(user)
+    if (!canCreate) return response.forbidden({ success: false, message: 'Chỉ Phòng KH được tạo phiên.' })
     const payload = await request.validateUsing(createCouncilSessionValidator)
     const code = await CouncilSession.generateCode()
     const session = await CouncilSession.create({
@@ -119,8 +119,8 @@ export default class CouncilSessionsController {
 
   async update({ auth, params, request, response }: HttpContext) {
     const user = auth.use('api').user!
-    const canManage = await CouncilPermissionService.canManageCouncil(user)
-    if (!canManage) return response.forbidden({ success: false, message: 'Chỉ Phòng KH được sửa.' })
+    const canUpdate = await CouncilPermissionService.canUpdateCouncil(user)
+    if (!canUpdate) return response.forbidden({ success: false, message: 'Chỉ Phòng KH được sửa.' })
     const session = await CouncilSession.find(params.id)
     if (!session) return response.notFound({ success: false, message: 'Không tìm thấy phiên.' })
     if (session.status !== 'DRAFT') return response.badRequest({ success: false, message: 'Chỉ sửa được khi trạng thái DRAFT.' })
