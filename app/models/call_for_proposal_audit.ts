@@ -15,6 +15,8 @@ export type CfpAuditAction =
   | 'EXTEND'
   | 'CLOSE'
   | 'REMIND_HC'
+  | 'FIX_DEADLINE'
+  | 'UNDO_FIX_DEADLINE'
 
 export default class CallForProposalAudit extends BaseModel {
   static table = 'call_for_proposal_audits'
