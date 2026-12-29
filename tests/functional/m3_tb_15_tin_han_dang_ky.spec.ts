@@ -44,7 +44,8 @@ async function taoGv() {
 
 type Gv = Awaited<ReturnType<typeof taoGv>>
 
-async function ganNhiemVu(gv: Gv, cfpId: number, capId: number) {
+/** Gắn khi còn Nháp như PKH làm; danh sách của thông báo chỉ nhận nhiệm vụ gắn theo cách này */
+async function ganNhiemVu(gv: Gv, cfp: CallForProposal, capId: number) {
   const nv = await ProjectProposal.create({
     code: `N${process.hrtime.bigint()}`,
     title: '[TC-M3] Nhiem vu',
@@ -60,9 +61,10 @@ async function ganNhiemVu(gv: Gv, cfpId: number, capId: number) {
     expectedResults: 'Sản phẩm',
     requestedBudgetTotal: 150000000,
     projectProcessTypeId: capId,
-    callForProposalId: cfpId,
     status: 'HOP_LE',
   })
+  const kq = await CallForProposalService.ganNhiemVu(cfp, gv.user.id, [Number(nv.id)])
+  if (!kq.ok) throw new Error(kq.message)
   return Number(nv.id)
 }
 
@@ -80,12 +82,12 @@ async function phatHanh(gv: Gv, ngay: string) {
     projectProcessTypeIds: [Number(cap.id)],
     contentHtml: NOI_DUNG,
   })
+  const nhiemVuId = await ganNhiemVu(gv, cfp, Number(cap.id))
   await cfp.merge({ status: 'APPROVED' }).save()
   await CallForProposalService.publish(cfp, gv.user.id, {
     officialDocNo: '01/TB',
     officialDocDate: '2026-12-29',
   })
-  const nhiemVuId = await ganNhiemVu(gv, Number(cfp.id), Number(cap.id))
   return { cfpId: Number(cfp.id), nhiemVuId }
 }
 
