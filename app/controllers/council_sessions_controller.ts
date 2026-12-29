@@ -41,11 +41,13 @@ export default class CouncilSessionsController {
     const status = request.input('status', '')
     const keyword = request.input('keyword', '')
 
-    const canManage = await CouncilPermissionService.canManageCouncil(user)
+    const canViewAll =
+      (await CouncilPermissionService.canViewCouncil(user)) ||
+      (await CouncilPermissionService.canManageCouncil(user))
 
     const q = CouncilSession.query().orderBy('updated_at', 'desc')
-    // Nếu KH/ADMIN thì thấy tất cả; nếu là thành viên HĐ thường thì chỉ thấy các phiên mình thuộc về
-    if (!canManage) {
+    // Có quyền xem hoặc quản lý (council.view/create/update) thì thấy tất cả; nếu là thành viên HĐ thường thì chỉ thấy các phiên mình thuộc về
+    if (!canViewAll) {
       q.whereExists((sub) => {
         sub.from('session_members')
           .whereColumn('session_members.session_id', 'council_sessions.id')

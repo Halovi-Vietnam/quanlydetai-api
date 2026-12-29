@@ -209,4 +209,48 @@ test.group('POST/PUT /api/council-sessions — phân quyền (M2-PQ-05)', (group
     updateRes.assertStatus(200)
     assert.equal(updateRes.body().data?.title, newTitle)
   })
+
+  test('chỉ có council.view → xem được mọi phiên và phiếu chấm, không sửa hay mở phiên', async ({
+    client,
+    assert,
+  }) => {
+    const owner = await createTestUser('session_owner')
+    const session = await CouncilSession.create({
+      code: `M2PQ05-${runId}`,
+      title: `[M2-PQ-05] view_all ${runId}`,
+      year: 2026,
+      status: 'DRAFT',
+      createdById: owner.user.id,
+      createdByName: owner.user.fullName,
+      memberCount: 0,
+      ideaCount: 0,
+    })
+    createdSessionIds.push(session.id)
+    const xem = async (token: string) => {
+      const list = await client
+        .get('/api/council-sessions')
+        .qs({ keyword: session.code })
+        .header('Authorization', `Bearer ${token}`)
+      const scores = await client
+        .get(`/api/council-sessions/${session.id}/ideas/1/scores`)
+        .header('Authorization', `Bearer ${token}`)
+      return { soPhien: list.body().data.length, phieu: scores.status() }
+    }
+
+    const viewer = await createTestUser('viewer', { permissionCodes: ['council.view'] })
+    assert.deepEqual(await xem(viewer.token), { soPhien: 1, phieu: 200 })
+    const put = await client
+      .put(`/api/council-sessions/${session.id}`)
+      .header('Authorization', `Bearer ${viewer.token}`)
+      .json({ title: 'x' })
+    put.assertStatus(403)
+    const open = await client
+      .post(`/api/council-sessions/${session.id}/open`)
+      .header('Authorization', `Bearer ${viewer.token}`)
+    open.assertStatus(403)
+
+    // Người chỉ chấm điểm và không thuộc phiên thì không thấy phiên
+    const scorer = await createTestUser('scorer', { permissionCodes: ['council.score'] })
+    assert.deepEqual(await xem(scorer.token), { soPhien: 0, phieu: 403 })
+  })
 })
