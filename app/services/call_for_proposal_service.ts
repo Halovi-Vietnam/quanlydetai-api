@@ -40,7 +40,10 @@ import { randomUUID } from 'node:crypto'
 const LINK_LIST = '/projects/call-for-proposals'
 const LINK_DETAIL = (id: number) => `/projects/call-for-proposals/${id}`
 // Múi giờ nghiệp vụ VN: tránh server UTC lưu 23:59Z làm trình duyệt UTC+7 bị lệch +1 ngày
-const CFP_TIMEZONE = 'Asia/Ho_Chi_Minh'
+export const CFP_TIMEZONE = 'Asia/Ho_Chi_Minh'
+
+/** Hạn nộp trả ra API/lịch sử: luôn kèm +07:00 để phần ngày đúng ngày nghiệp vụ. */
+export const isoHanNop = (d?: DateTime | null) => d?.setZone(CFP_TIMEZONE).toISO() ?? null
 
 export type CfpWritePayload = {
   title: string
@@ -145,7 +148,7 @@ export default class CallForProposalService {
       title: cfp.title,
       periodKind: cfp.periodKind,
       periodLabel: cfp.periodLabel,
-      deadlineAt: cfp.deadlineAt?.setZone(CFP_TIMEZONE).toISO() ?? null,
+      deadlineAt: isoHanNop(cfp.deadlineAt),
       levels: cfp.levels ?? [],
       projectProcessTypeIds: typeIds,
       projectProcessTypes,
@@ -170,7 +173,7 @@ export default class CallForProposalService {
     if (opts?.includePeriod && period) {
       data.submissionPeriod = {
         id: Number(period.id),
-        deadlineAt: period.deadlineAt?.setZone(CFP_TIMEZONE).toISO() ?? null,
+        deadlineAt: isoHanNop(period.deadlineAt),
         status: period.status,
         closedAt: period.closedAt?.toISO() ?? null,
         isAccepting: period.isAcceptingNow(),
@@ -220,7 +223,7 @@ export default class CallForProposalService {
       title: cfp.title,
       periodKind: cfp.periodKind,
       periodLabel: cfp.periodLabel,
-      deadlineAt: cfp.deadlineAt.toISO(),
+      deadlineAt: isoHanNop(cfp.deadlineAt),
       levels: cfp.levels,
       projectProcessTypeIds: cfp.projectProcessTypeIds,
     }
@@ -248,7 +251,7 @@ export default class CallForProposalService {
         title: cfp.title,
         periodKind: cfp.periodKind,
         periodLabel: cfp.periodLabel,
-        deadlineAt: cfp.deadlineAt.toISO(),
+        deadlineAt: isoHanNop(cfp.deadlineAt),
         levels: cfp.levels,
         projectProcessTypeIds: cfp.projectProcessTypeIds,
       },
@@ -588,14 +591,14 @@ export default class CallForProposalService {
     const newDeadline = this.parseDeadline(deadlineIso)
     if (newDeadline <= period.deadlineAt) throw new Error('DEADLINE_NOT_LATER')
 
-    const old = period.deadlineAt.toISO()
+    const old = isoHanNop(period.deadlineAt)
     period.deadlineAt = newDeadline
     await period.save()
     cfp.deadlineAt = newDeadline
     await cfp.save()
     await this.writeAudit(cfp.id, userId, 'EXTEND', null, {
       before: { deadlineAt: old },
-      after: { deadlineAt: newDeadline.toISO() },
+      after: { deadlineAt: isoHanNop(newDeadline) },
     })
     return cfp
   }
@@ -622,10 +625,9 @@ export default class CallForProposalService {
     level: ProjectProposalLevel,
     projectProcessTypeId?: number | null
   ) {
-    const now = DateTime.local()
     const periods = await SubmissionPeriod.query()
       .where('status', 'OPEN')
-      .where('deadline_at', '>=', now.startOf('day').toSQL()!)
+      .where('deadline_at', '>=', DateTime.now().toSQL())
       .preload('callForProposal')
 
     for (const p of periods) {

@@ -1,7 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import CallForProposal from '#models/call_for_proposal'
 import CallForProposalAudit from '#models/call_for_proposal_audit'
-import CallForProposalService from '#services/call_for_proposal_service'
+import CallForProposalService, { isoHanNop } from '#services/call_for_proposal_service'
 import {
   createCfpValidator,
   updateCfpValidator,
@@ -95,7 +95,7 @@ export default class CallForProposalsController {
         callForProposalId: Number(found.callForProposal.id),
         title: found.callForProposal.title,
         periodId: Number(found.period.id),
-        deadlineAt: found.period.deadlineAt.toISO(),
+        deadlineAt: isoHanNop(found.period.deadlineAt),
         levels: found.callForProposal.levels,
         projectProcessTypeIds: found.callForProposal.projectProcessTypeIds ?? [],
       },

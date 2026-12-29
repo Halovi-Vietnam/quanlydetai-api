@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import { isoHanNop } from '#services/call_for_proposal_service'
 import db from '@adonisjs/lucid/services/db'
 import { errors } from '@vinejs/vine'
 import User from '#models/user'
@@ -106,7 +107,7 @@ export default class ProposalRegistrationService {
     const thanhVien = hoSo ? await taiThanhVien(hoSo.id) : []
     return {
       dangMo,
-      hanNop: cfp.submissionPeriod?.deadlineAt?.toISO() ?? cfp.deadlineAt?.toISO() ?? null,
+      hanNop: isoHanNop(cfp.submissionPeriod?.deadlineAt ?? cfp.deadlineAt),
       thongBao: { id: cfp.id, title: cfp.title, status: cfp.status },
       nhiemVu: {
         id: nhiemVu.id,
