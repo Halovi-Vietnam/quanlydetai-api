@@ -31,6 +31,7 @@ import {
   readDocxDocumentXml,
 } from '#utils/docx_placeholder_helper'
 import db from '@adonisjs/lucid/services/db'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import env from '#start/env'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -39,6 +40,55 @@ import { randomUUID } from 'node:crypto'
 
 const LINK_LIST = '/projects/call-for-proposals'
 const LINK_DETAIL = (id: number) => `/projects/call-for-proposals/${id}`
+// Múi giờ nghiệp vụ VN: tránh server UTC lưu 23:59Z làm trình duyệt UTC+7 bị lệch +1 ngày
+export const CFP_TIMEZONE = 'Asia/Ho_Chi_Minh'
+
+/** Hạn nộp trả ra API/lịch sử: luôn kèm +07:00 để phần ngày đúng ngày nghiệp vụ. */
+export const isoHanNop = (d?: DateTime | null) => d?.setZone(CFP_TIMEZONE).toISO() ?? null
+
+/**
+ * Nhiệm vụ do PKH chọn vào thông báo, không phải đề xuất được tự gán theo kỳ khi GV tạo/nộp.
+ * Chỉ thông báo đã phát hành mới có đề xuất tự gán. Khóa `moved` chỉ có trong lịch sử gắn của
+ * ganNhiemVu, và đề xuất Hợp lệ không nộp lại được nên liên kết đã gắn không bị tự gán đè.
+ */
+export const SQL_PKH_DA_CHON = `EXISTS (
+  SELECT 1 FROM call_for_proposals c
+  WHERE c.id = project_proposals.call_for_proposal_id
+    AND (
+      c.status <> 'PUBLISHED'
+      OR EXISTS (
+        SELECT 1 FROM call_for_proposal_audits g
+        WHERE g.call_for_proposal_id = c.id
+          AND g.action = 'UPDATE'
+          AND g.diff_json -> 'moved' IS NOT NULL
+          AND g.diff_json -> 'proposalIds' @> to_jsonb(project_proposals.id)
+      )
+    )
+)`
+
+/**
+ * Nhiệm vụ không được chuyển sang thông báo khác vì thông báo đang giữ nó đã trình.
+ * Ngoại lệ: đề xuất chỉ được tự gán theo kỳ vẫn chuyển được nếu chưa có ai đăng ký. Phải có lần
+ * nộp sau khi phát hành làm bằng chứng; thiếu lịch sử thì giữ nguyên liên kết.
+ */
+const SQL_NHIEM_VU_BI_KHOA = `EXISTS (
+  SELECT 1 FROM call_for_proposals c
+  WHERE c.id = project_proposals.call_for_proposal_id
+    AND c.status NOT IN ('DRAFT', 'RETURNED')
+    AND (
+      ${SQL_PKH_DA_CHON}
+      OR EXISTS (
+        SELECT 1 FROM proposal_registrations r
+        WHERE r.project_proposal_id = project_proposals.id AND r.call_for_proposal_id = c.id
+      )
+      OR NOT EXISTS (
+        SELECT 1 FROM project_proposal_audits a
+        WHERE a.project_proposal_id = project_proposals.id
+          AND a.action IN ('SUBMIT', 'SUBMIT_SKIP_UNIT')
+          AND a.created_at > c.published_at
+      )
+    )
+)`
 
 export type CfpWritePayload = {
   title: string
@@ -58,11 +108,11 @@ export type CfpWritePayload = {
 export default class CallForProposalService {
   /** Deadline phải ≥ hôm nay + 10 ngày (đầu ngày). */
   static assertDeadlineMin10Days(deadlineIso: string) {
-    const d = DateTime.fromISO(deadlineIso, { zone: 'local' }).startOf('day')
+    const d = DateTime.fromISO(deadlineIso, { zone: CFP_TIMEZONE }).startOf('day')
     if (!d.isValid) {
       throw new Error('INVALID_DEADLINE')
     }
-    const min = DateTime.local().startOf('day').plus({ days: 10 })
+    const min = DateTime.now().setZone(CFP_TIMEZONE).startOf('day').plus({ days: 10 })
     if (d < min) {
       throw new Error('DEADLINE_TOO_SOON')
     }
@@ -70,7 +120,7 @@ export default class CallForProposalService {
   }
 
   static parseDeadline(deadlineIso: string): DateTime {
-    const d = DateTime.fromISO(deadlineIso, { zone: 'local' })
+    const d = DateTime.fromISO(deadlineIso, { zone: CFP_TIMEZONE })
     if (!d.isValid) throw new Error('INVALID_DEADLINE')
     // Nếu chỉ có ngày → end of day
     if (/^\d{4}-\d{2}-\d{2}$/.test(deadlineIso.trim())) {
@@ -84,15 +134,19 @@ export default class CallForProposalService {
     actorUserId: number,
     action: CfpAuditAction,
     note?: string | null,
-    diffJson?: Record<string, unknown> | null
+    diffJson?: Record<string, unknown> | null,
+    trx?: TransactionClientContract
   ) {
-    await CallForProposalAudit.create({
-      callForProposalId: cfpId,
-      actorUserId,
-      action,
-      note: note ?? null,
-      diffJson: diffJson ?? null,
-    })
+    await CallForProposalAudit.create(
+      {
+        callForProposalId: cfpId,
+        actorUserId,
+        action,
+        note: note ?? null,
+        diffJson: diffJson ?? null,
+      },
+      { client: trx }
+    )
   }
 
   /**
@@ -143,7 +197,7 @@ export default class CallForProposalService {
       title: cfp.title,
       periodKind: cfp.periodKind,
       periodLabel: cfp.periodLabel,
-      deadlineAt: cfp.deadlineAt?.toISO() ?? null,
+      deadlineAt: isoHanNop(cfp.deadlineAt),
       levels: cfp.levels ?? [],
       projectProcessTypeIds: typeIds,
       projectProcessTypes,
@@ -168,7 +222,7 @@ export default class CallForProposalService {
     if (opts?.includePeriod && period) {
       data.submissionPeriod = {
         id: Number(period.id),
-        deadlineAt: period.deadlineAt?.toISO() ?? null,
+        deadlineAt: isoHanNop(period.deadlineAt),
         status: period.status,
         closedAt: period.closedAt?.toISO() ?? null,
         isAccepting: period.isAcceptingNow(),
@@ -218,7 +272,7 @@ export default class CallForProposalService {
       title: cfp.title,
       periodKind: cfp.periodKind,
       periodLabel: cfp.periodLabel,
-      deadlineAt: cfp.deadlineAt.toISO(),
+      deadlineAt: isoHanNop(cfp.deadlineAt),
       levels: cfp.levels,
       projectProcessTypeIds: cfp.projectProcessTypeIds,
     }
@@ -246,7 +300,7 @@ export default class CallForProposalService {
         title: cfp.title,
         periodKind: cfp.periodKind,
         periodLabel: cfp.periodLabel,
-        deadlineAt: cfp.deadlineAt.toISO(),
+        deadlineAt: isoHanNop(cfp.deadlineAt),
         levels: cfp.levels,
         projectProcessTypeIds: cfp.projectProcessTypeIds,
       },
@@ -258,9 +312,9 @@ export default class CallForProposalService {
     if (cfp.status !== 'DRAFT' && cfp.status !== 'RETURNED') {
       throw new Error('INVALID_STATUS')
     }
-    this.assertDeadlineMin10Days(cfp.deadlineAt.toISODate()!)
-    const laLanhDao = await PermissionService.userHasPermission(userId, 'cfp.approve')
-    cfp.status = laLanhDao ? 'PENDING_BGH' : 'PENDING_TRUONG_PHONG'
+    this.assertDeadlineMin10Days(cfp.deadlineAt.setZone(CFP_TIMEZONE).toISODate()!)
+    // Trình BGH duyệt chuyển thẳng sang Chờ ban giám hiệu (M3-TB-06)
+    cfp.status = 'PENDING_BGH'
     cfp.submittedAt = DateTime.local()
     cfp.returnReason = null
     await cfp.save()
@@ -268,10 +322,8 @@ export default class CallForProposalService {
 
     await NotificationService.pushToPermission('cfp.approve', {
       type: 'SYSTEM',
-      title: laLanhDao ? 'Thông báo tuyển chọn chờ BGH' : 'Thông báo tuyển chọn chờ trưởng phòng',
-      message: laLanhDao
-        ? `"${cfp.title}" đã được trình BGH.`
-        : `"${cfp.title}" do chuyên viên trình, cần trưởng phòng duyệt trước khi sang BGH.`,
+      title: 'Thông báo tuyển chọn chờ BGH',
+      message: `"${cfp.title}" đã được trình BGH.`,
       link: LINK_DETAIL(cfp.id),
     })
     return cfp
@@ -341,7 +393,7 @@ export default class CallForProposalService {
     data: { officialDocNo: string; officialDocDate: string; signedFileUrl?: string | null }
   ) {
     if (cfp.status !== 'APPROVED') throw new Error('INVALID_STATUS')
-    const docDate = DateTime.fromISO(data.officialDocDate, { zone: 'local' })
+    const docDate = DateTime.fromISO(data.officialDocDate, { zone: CFP_TIMEZONE })
     if (!docDate.isValid) throw new Error('INVALID_DOC_DATE')
 
     await db.transaction(async (trx) => {
@@ -485,7 +537,7 @@ export default class CallForProposalService {
         await NotificationService.pushMany(userIds, {
           type: 'SYSTEM',
           title: 'Thông báo tuyển chọn đề tài đã phát hành',
-          message: `${cfp.title} — hạn nộp: ${cfp.deadlineAt.toFormat('dd/MM/yyyy')}`,
+          message: `${cfp.title} — hạn nộp: ${cfp.deadlineAt.setZone(CFP_TIMEZONE).toFormat('dd/MM/yyyy')}`,
           link: `/projects/call-for-proposals/news/${cfp.id}`,
         })
       }
@@ -494,7 +546,7 @@ export default class CallForProposalService {
       let mailFailed = 0
       if (MailService.isConfigured()) {
         const subject = `[KH&CN] ${cfp.title}`
-        const body = `Thông báo tuyển chọn đề tài đã phát hành.\n\n${cfp.title}\nHạn nộp: ${cfp.deadlineAt.toFormat('dd/MM/yyyy')}\nSố VB: ${cfp.officialDocNo || '—'}\n\nVui lòng đăng nhập hệ thống để xem chi tiết.`
+        const body = `Thông báo tuyển chọn đề tài đã phát hành.\n\n${cfp.title}\nHạn nộp: ${cfp.deadlineAt.setZone(CFP_TIMEZONE).toFormat('dd/MM/yyyy')}\nSố VB: ${cfp.officialDocNo || '—'}\n\nVui lòng đăng nhập hệ thống để xem chi tiết.`
 
         // Email đã gửi thành công trước đó — bỏ qua khi resume
         const alreadySent = await EmailLog.query()
@@ -588,14 +640,14 @@ export default class CallForProposalService {
     const newDeadline = this.parseDeadline(deadlineIso)
     if (newDeadline <= period.deadlineAt) throw new Error('DEADLINE_NOT_LATER')
 
-    const old = period.deadlineAt.toISO()
+    const old = isoHanNop(period.deadlineAt)
     period.deadlineAt = newDeadline
     await period.save()
     cfp.deadlineAt = newDeadline
     await cfp.save()
     await this.writeAudit(cfp.id, userId, 'EXTEND', null, {
       before: { deadlineAt: old },
-      after: { deadlineAt: newDeadline.toISO() },
+      after: { deadlineAt: isoHanNop(newDeadline) },
     })
     return cfp
   }
@@ -622,10 +674,9 @@ export default class CallForProposalService {
     level: ProjectProposalLevel,
     projectProcessTypeId?: number | null
   ) {
-    const now = DateTime.local()
     const periods = await SubmissionPeriod.query()
       .where('status', 'OPEN')
-      .where('deadline_at', '>=', now.startOf('day').toSQL()!)
+      .where('deadline_at', '>=', DateTime.now().toSQL())
       .preload('callForProposal')
 
     for (const p of periods) {
@@ -720,10 +771,11 @@ export default class CallForProposalService {
     }
   }
 
-  /** Nhiệm vụ đang gắn với thông báo */
+  /** Nhiệm vụ PKH đã chọn vào thông báo */
   static async danhSachNhiemVu(cfp: CallForProposal) {
     const rows = await ProjectProposal.query()
       .where('call_for_proposal_id', cfp.id)
+      .whereRaw(SQL_PKH_DA_CHON)
       .preload('projectProcessType')
       .orderBy('code', 'asc')
     return rows.map((p) => this.tomTatNhiemVu(p, null))
@@ -731,7 +783,7 @@ export default class CallForProposalService {
 
   /**
    * Nhiệm vụ chưa gắn thông báo này, cùng cấp, để chọn thêm.
-   * Vẫn hiện nhiệm vụ đang thuộc thông báo khác để người dùng chuyển sang.
+   * Vẫn hiện nhiệm vụ đang thuộc thông báo nháp khác để người dùng chuyển sang.
    */
   static async ungVienNhiemVu(
     cfp: CallForProposal,
@@ -766,7 +818,12 @@ export default class CallForProposalService {
     codes: string[],
     params: { page: number; perPage: number; keyword: string; excludeCfpId: number | null }
   ) {
-    const q = ProjectProposal.query().preload('projectProcessType').orderBy('updated_at', 'desc')
+    // Chỉ đề xuất đã duyệt Hợp lệ mới được gắn vào thông báo tuyển chọn
+    const q = ProjectProposal.query()
+      .where('status', 'HOP_LE')
+      .whereRaw(`NOT ${SQL_NHIEM_VU_BI_KHOA}`)
+      .preload('projectProcessType')
+      .orderBy('updated_at', 'desc')
     if (params.excludeCfpId != null) {
       q.where((b) => {
         b.whereNull('call_for_proposal_id').orWhereNot('call_for_proposal_id', params.excludeCfpId!)
@@ -835,15 +892,49 @@ export default class CallForProposalService {
     return null
   }
 
-  /** Gắn nhiệm vụ vào thông báo. Nhiệm vụ đang thuộc thông báo khác sẽ được chuyển sang. */
+  /** Khóa và đọc lại thông báo, để trình/duyệt/phát hành cùng lúc phải chờ. */
+  private static khoaThongBao(trx: TransactionClientContract, ids: number[]) {
+    return CallForProposal.query({ client: trx }).whereIn('id', ids).orderBy('id').forUpdate()
+  }
+
+  /** Gắn nhiệm vụ vào thông báo. Nhiệm vụ đang thuộc thông báo nháp khác sẽ được chuyển sang. */
   static async ganNhiemVu(cfp: CallForProposal, userId: number, proposalIds: number[]) {
+    return db.transaction((trx) => this.ganTrongGiaoDich(trx, Number(cfp.id), userId, proposalIds))
+  }
+
+  private static async ganTrongGiaoDich(
+    trx: TransactionClientContract,
+    cfpId: number,
+    userId: number,
+    proposalIds: number[]
+  ) {
+    const ids = [...new Set(proposalIds.map((id) => Number(id)).filter((id) => id > 0))]
+    // Luôn khóa nhiệm vụ trước, thông báo sau, đều theo id, để các request không khóa chéo nhau
+    const rows = await ProjectProposal.query({ client: trx })
+      .whereIn('id', ids)
+      .orderBy('id')
+      .forUpdate()
+      .preload('projectProcessType')
+    const nguon = rows.map((p) => Number(p.callForProposalId)).filter((id) => id > 0)
+    const daKhoa = await this.khoaThongBao(trx, [...new Set([cfpId, ...nguon])])
+    const cfp = daKhoa.find((c) => Number(c.id) === cfpId)!
+
     const chan = this.assertSuaNhiemVu(cfp)
     if (chan) return { ok: false as const, message: chan }
-
-    const ids = [...new Set(proposalIds.map((id) => Number(id)).filter((id) => id > 0))]
-    const rows = await ProjectProposal.query().whereIn('id', ids).preload('projectProcessType')
     if (rows.length !== ids.length) {
       return { ok: false as const, message: 'Có nhiệm vụ không còn trong danh sách đề xuất.' }
+    }
+
+    const chuaHopLe = rows.filter((p) => p.status !== 'HOP_LE')
+    if (chuaHopLe.length) {
+      const ten = chuaHopLe
+        .slice(0, 3)
+        .map((p) => p.code)
+        .join(', ')
+      return {
+        ok: false as const,
+        message: `Chỉ gắn được đề xuất đã duyệt hợp lệ (${ten}).`,
+      }
     }
 
     const { ids: qtIds, codes } = await this.maQtCuaThongBao(cfp)
@@ -856,6 +947,21 @@ export default class CallForProposalService {
       return {
         ok: false as const,
         message: `Nhiệm vụ ${ten} không cùng cấp với thông báo này.`,
+      }
+    }
+
+    const biKhoa = await ProjectProposal.query({ client: trx })
+      .whereIn('id', ids)
+      .whereRaw(SQL_NHIEM_VU_BI_KHOA)
+      .orderBy('id')
+    if (biKhoa.length) {
+      const ten = biKhoa
+        .slice(0, 3)
+        .map((p) => p.code)
+        .join(', ')
+      return {
+        ok: false as const,
+        message: `Nhiệm vụ ${ten} đang thuộc thông báo đã trình hoặc đã phát hành, không chuyển được.`,
       }
     }
 
@@ -873,20 +979,34 @@ export default class CallForProposalService {
       userId,
       'UPDATE',
       `Gắn ${rows.length} nhiệm vụ vào thông báo.`,
-      { proposalIds: ids, moved }
+      { proposalIds: ids, moved },
+      trx
     )
     return { ok: true as const, attached: rows.length, moved }
   }
 
   /** Gỡ nhiệm vụ đang thuộc thông báo này */
   static async goNhiemVu(cfp: CallForProposal, userId: number, proposalIds: number[]) {
+    return db.transaction((trx) => this.goTrongGiaoDich(trx, Number(cfp.id), userId, proposalIds))
+  }
+
+  private static async goTrongGiaoDich(
+    trx: TransactionClientContract,
+    cfpId: number,
+    userId: number,
+    proposalIds: number[]
+  ) {
+    const ids = [...new Set(proposalIds.map((id) => Number(id)).filter((id) => id > 0))]
+    const rows = await ProjectProposal.query({ client: trx })
+      .whereIn('id', ids)
+      .where('call_for_proposal_id', cfpId)
+      .orderBy('id')
+      .forUpdate()
+    const [cfp] = await this.khoaThongBao(trx, [cfpId])
+
     const chan = this.assertSuaNhiemVu(cfp)
     if (chan) return { ok: false as const, message: chan }
 
-    const ids = [...new Set(proposalIds.map((id) => Number(id)).filter((id) => id > 0))]
-    const rows = await ProjectProposal.query()
-      .whereIn('id', ids)
-      .where('call_for_proposal_id', cfp.id)
     if (!rows.length) {
       return { ok: false as const, message: 'Không có nhiệm vụ nào thuộc thông báo này.' }
     }
@@ -894,9 +1014,14 @@ export default class CallForProposalService {
       p.callForProposalId = null
       await p.save()
     }
-    await this.writeAudit(cfp.id, userId, 'UPDATE', `Gỡ ${rows.length} nhiệm vụ khỏi thông báo.`, {
-      proposalIds: rows.map((p) => Number(p.id)),
-    })
+    await this.writeAudit(
+      cfp.id,
+      userId,
+      'UPDATE',
+      `Gỡ ${rows.length} nhiệm vụ khỏi thông báo.`,
+      { proposalIds: rows.map((p) => Number(p.id)) },
+      trx
+    )
     return { ok: true as const, removed: rows.length }
   }
 
@@ -933,6 +1058,7 @@ export default class CallForProposalService {
   }> {
     const nhiemVu = await ProjectProposal.query()
       .where('call_for_proposal_id', cfp.id)
+      .whereRaw(SQL_PKH_DA_CHON)
       .orderBy('code', 'asc')
     const hang: HangBangNhiemVu[] = nhiemVu.map((p, i) => ({
       stt: String(i + 1),

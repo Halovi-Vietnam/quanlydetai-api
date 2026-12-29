@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import { isoHanNop, SQL_PKH_DA_CHON } from '#services/call_for_proposal_service'
 import db from '@adonisjs/lucid/services/db'
 import { errors } from '@vinejs/vine'
 import User from '#models/user'
@@ -95,18 +96,25 @@ function dtoThanhVien(rows: ProposalRegistrationMember[]) {
   )
 }
 
+const CHUA_CHON = 'Nhiệm vụ chưa được chọn vào danh sách tuyển chọn của thông báo này.'
+
 export default class ProposalRegistrationService {
   /** Nhiệm vụ + hồ sơ của người đang đăng nhập (nếu đã có) */
   static async nguCanh(userId: number, callForProposalId: number, projectProposalId: number) {
-    const { cfp, nhiemVu, dangMo } = await this.taiKhung(callForProposalId, projectProposalId)
+    const { cfp, nhiemVu, dangMo, daChon } = await this.taiKhung(
+      callForProposalId,
+      projectProposalId
+    )
     const hoSo = await ProposalRegistration.query()
       .where('project_proposal_id', nhiemVu.id)
       .where('owner_id', userId)
       .first()
+    // Hồ sơ cũ trên đề xuất tự gán vẫn mở xem được, không cho tạo mới
+    if (!daChon && !hoSo) throw new LoiHoSoDangKy(CHUA_CHON)
     const thanhVien = hoSo ? await taiThanhVien(hoSo.id) : []
     return {
-      dangMo,
-      hanNop: cfp.submissionPeriod?.deadlineAt?.toISO() ?? cfp.deadlineAt?.toISO() ?? null,
+      dangMo: dangMo && daChon,
+      hanNop: isoHanNop(cfp.submissionPeriod?.deadlineAt ?? cfp.deadlineAt),
       thongBao: { id: cfp.id, title: cfp.title, status: cfp.status },
       nhiemVu: {
         id: nhiemVu.id,
@@ -132,10 +140,11 @@ export default class ProposalRegistrationService {
 
   /** Lưu nháp hoặc gửi. Một người một hồ sơ cho mỗi nhiệm vụ. */
   static async luu(user: User, input: LuuHoSoDangKy) {
-    const { cfp, nhiemVu, dangMo } = await this.taiKhung(
+    const { cfp, nhiemVu, dangMo, daChon } = await this.taiKhung(
       input.callForProposalId,
       input.projectProposalId
     )
+    if (!daChon) throw new LoiHoSoDangKy(CHUA_CHON)
     if (!dangMo) {
       throw new LoiHoSoDangKy('Kỳ đăng ký của thông báo này đã đóng.')
     }
@@ -184,6 +193,16 @@ export default class ProposalRegistrationService {
     let hoSo: ProposalRegistration
     try {
       hoSo = await db.transaction(async (trx) => {
+        // Giữ nhiệm vụ trong lúc ghi, tránh PKH chuyển nó sang thông báo khác giữa chừng
+        const conThuoc = await ProjectProposal.query({ client: trx })
+          .where('id', nhiemVu.id)
+          .where('call_for_proposal_id', cfp.id)
+          .forShare()
+          .first()
+        if (!conThuoc) {
+          throw new LoiHoSoDangKy('Nhiệm vụ không thuộc thông báo này.')
+        }
+
       let row = await ProposalRegistration.query({ client: trx })
         .where('project_proposal_id', nhiemVu.id)
         .where('owner_id', user.id)
@@ -499,6 +518,10 @@ export default class ProposalRegistrationService {
       throw new LoiHoSoDangKy('Nhiệm vụ không thuộc thông báo này.')
     }
     const dangMo = cfp.submissionPeriod ? cfp.submissionPeriod.isAcceptingNow() : false
-    return { cfp, nhiemVu, dangMo }
+    const daChon = await ProjectProposal.query()
+      .where('id', nhiemVu.id)
+      .whereRaw(SQL_PKH_DA_CHON)
+      .first()
+    return { cfp, nhiemVu, dangMo, daChon: !!daChon }
   }
 }

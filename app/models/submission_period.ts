@@ -39,9 +39,12 @@ export default class SubmissionPeriod extends BaseModel {
   @belongsTo(() => User, { foreignKey: 'closedBy' })
   declare closer: BelongsTo<typeof User>
 
-  /** Kỳ còn nhận hồ sơ: OPEN và chưa quá hạn. */
-  isAcceptingNow(ref = DateTime.local()): boolean {
+  /**
+   * Kỳ còn nhận hồ sơ: OPEN và now <= deadline_at (specs/call-for-proposal-notice.md 4.2).
+   * So thời điểm, không so đầu ngày: đầu ngày theo server UTC làm kỳ đóng muộn 7 giờ.
+   */
+  isAcceptingNow(ref = DateTime.now()): boolean {
     if (this.status !== 'OPEN') return false
-    return this.deadlineAt >= ref.startOf('day')
+    return ref <= this.deadlineAt
   }
 }

@@ -199,13 +199,13 @@ export default class NotificationService {
     proposalId: number
   ) {
     const statusLabels: Record<string, string> = {
-      CHO_PKH: 'đã được Khoa xác nhận (chờ Phòng KH)',
-      UNIT_REVIEWED: 'đã được Khoa xác nhận (chờ Phòng KH)',
+      CHO_PKH: 'đã được Khoa xác nhận (chờ BGH)',
+      UNIT_REVIEWED: 'đã được Khoa xác nhận (chờ BGH)',
       RETURNED: 'đã bị Khoa trả lại — vui lòng chỉnh sửa và gửi lại',
-      HOP_LE: 'đã được PKH xác nhận hợp lệ',
-      YEU_CAU_BS: 'cần bổ sung theo yêu cầu PKH — vui lòng cập nhật và gửi lại',
+      HOP_LE: 'đã được BGH duyệt hợp lệ',
+      YEU_CAU_BS: 'cần bổ sung theo yêu cầu BGH — vui lòng cập nhật và gửi lại',
       YEU_CAU_BS_EXTENDED: 'đã được PKH gia hạn thời gian bổ sung',
-      DA_LOAI: 'đã bị PKH loại',
+      DA_LOAI: 'đã bị BGH loại',
       DUOC_CHON: 'đã được Hội đồng tuyển chọn — bạn có thể soạn thuyết minh',
       DIEU_CHINH: 'được đồng ý có điều chỉnh — vui lòng xem nội dung cần chỉnh sửa', // legacy
       KHONG_CHON: 'không được tuyển chọn trong kỳ này',
@@ -256,17 +256,22 @@ export default class NotificationService {
     })
   }
 
-  /** Khoa xác nhận → CHO_PKH: báo PKH (project.review) */
-  static async notifyPkhProposalReady(proposal: {
-    id: number
-    code: string
-    title: string
-    ownerName: string
-  }) {
-    await this.pushToPermission('project.review', {
+  /** Đề xuất sang CHO_PKH (hiển thị Chờ BGH): báo BGH duyệt */
+  static async notifyBghProposalReady(
+    proposal: {
+      id: number
+      code: string
+      title: string
+      ownerName: string
+    },
+    lyDo = 'đã được Khoa xác nhận'
+  ) {
+    const ids = await PermissionService.layIdBghDuyetDeXuat()
+    if (!ids.length) return
+    await this.pushMany(ids, {
       type: 'PROJECT_UPDATE',
-      title: 'Đề xuất chờ PKH kiểm tra',
-      message: `${proposal.ownerName} — đề xuất "${proposal.title}" (${proposal.code}) đã được Khoa xác nhận.`,
+      title: 'Đề xuất chờ BGH duyệt',
+      message: `${proposal.ownerName} — đề xuất "${proposal.title}" (${proposal.code}) ${lyDo}.`,
       link: `/projects/register?id=${proposal.id}`,
     })
   }
