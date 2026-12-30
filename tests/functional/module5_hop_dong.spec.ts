@@ -105,6 +105,29 @@ test.group('Module 5 — hợp đồng, tạm ứng', (group) => {
     assert.equal(phieu.status, 'YCKT_TU_CHOI')
   })
 
+  test('M5-AM-03, 04, 08, 14: lý do gửi rỗng bị chặn, không lưu chữ null', async ({ client, assert }) => {
+    const chuNhiem = await taoUser()
+    const outline = await taoNhiemVu(chuNhiem.user, 'DANG_THUC_HIEN')
+    const phieu = await ProjectPaymentRequest.create({
+      projectOutlineId: outline.id,
+      kind: 'TAM_UNG',
+      lineCode: 'LABOR',
+      amount: 1_000_000,
+      attachments: [],
+      status: 'YCKT_TC',
+      overBudget: false,
+      createdBy: chuNhiem.user.id,
+    })
+    const khtc = await taoUser(['project.budget_confirm'])
+    const res = await client
+      .post(`/api/module56/payments/${phieu.id}/tc`)
+      .bearerToken(khtc.token)
+      .json({ accept: false, reason: '' })
+    res.assertStatus(422)
+    await phieu.refresh()
+    assert.equal(phieu.status, 'YCKT_TC')
+  })
+
   test('M5-INT-15: nhiệm vụ Hoàn thành không nộp lại hồ sơ', async ({ client, assert }) => {
     const chuNhiem = await taoUser()
     const outline = await taoNhiemVu(chuNhiem.user, 'HOAN_THANH')

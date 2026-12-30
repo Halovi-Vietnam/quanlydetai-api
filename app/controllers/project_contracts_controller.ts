@@ -197,7 +197,7 @@ export default class ProjectContractsController {
       const data = await ProjectContractFlowService.cnnvReturn(
         Number(params.id),
         user.id,
-        String(request.input('reason', ''))
+        String(request.input('reason') ?? '')
       )
       return response.ok({ success: true, data })
     } catch (err) {
@@ -219,7 +219,7 @@ export default class ProjectContractsController {
       const data = await ProjectContractFlowService.bghReturn(
         Number(params.id),
         user.id,
-        String(request.input('reason', ''))
+        String(request.input('reason') ?? '')
       )
       return response.ok({ success: true, data })
     } catch (err) {
