@@ -9,6 +9,7 @@ import ProjectOutlineReviewService from '#services/project_outline_review_servic
 import ProjectOutlineRevisionService from '#services/project_outline_revision_service'
 import ProjectOutlineFinalApprovalService from '#services/project_outline_final_approval_service'
 import OutlineExportService from '#services/outline_export_service'
+import OutlinePrincipalService from '#services/outline_principal_service'
 import ScientificProfileAdminService from '#services/scientific_profile_admin_service'
 import {
   updateOutlineDraftValidator,
@@ -339,6 +340,7 @@ export default class ProjectOutlinesController {
       success: true,
       data: {
         ...ProjectOutlineService.serialize(outline),
+        principalInfo: await OutlinePrincipalService.choThuyetMinh(outline, outline.members),
         revisionContext,
         /** Quyền lưu/nộp của user hiện tại (CNĐT / người đề xuất / được giao). */
         canWrite,
