@@ -111,12 +111,12 @@ export default class ProjectContractService {
       String(pi?.fullName || '').trim() ||
       String(payload.chu_nhiem || '').trim() ||
       String(outline.ownerName || '').trim()
-    // Đơn vị chủ trì theo TM đã lưu, không phải nơi công tác của chủ nhiệm (M4-INT-06)
+    // Đơn vị chủ trì theo TM, không phải nơi công tác của chủ nhiệm
     const donViTuTm =
-      String(outline.hostOrganization?.name || outline.hostUnit || '').trim() ||
-      String(pi?.organization || '').trim() ||
-      String(payload.don_vi_chu_nhiem || payload.to_chuc_ben_b || '').trim() ||
-      String(outline.ownerUnit || '').trim()
+      String(outline.hostOrganization?.name || '').trim() ||
+      String(outline.hostUnit || '').trim() ||
+      String(payload.to_chuc_ben_b || payload.don_vi_chu_nhiem || '').trim() ||
+      String(pi?.organization || outline.ownerUnit || '').trim()
 
     return {
       tenNhiemVu: outline.title || '',

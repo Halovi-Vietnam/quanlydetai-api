@@ -37,10 +37,7 @@ export default class ProjectOutlineDefensesController {
   }
 
   private async assertTchc(userId: number) {
-    return (
-      (await PermissionService.userHasPermission(userId, 'project.contract_publish')) ||
-      (await PermissionService.userHasPermission(userId, 'project.budget_confirm'))
-    )
+    return PermissionService.userHasPermission(userId, 'project.contract_publish')
   }
 
   /** Chặn NaN / chuỗi như "my-tasks" khi route cũ nuốt nhầm vào :id */
@@ -306,8 +303,8 @@ export default class ProjectOutlineDefensesController {
   /** POST /api/project-outline-defenses/:id/publish — bước 4b TC-HC */
   async publish({ auth, params, response }: HttpContext) {
     const user = auth.use('api').user!
-    if (!(await this.assertTchc(user.id)) && !(await this.assertPkh(user.id))) {
-      return response.forbidden({ success: false, message: 'Chỉ TC-HC phát hành (hoặc PKH hỗ trợ).' })
+    if (!(await this.assertTchc(user.id))) {
+      return response.forbidden({ success: false, message: 'Chỉ TC-HC được phát hành quyết định.' })
     }
     const session = await this.loadSession(params.id)
     if (!session) {

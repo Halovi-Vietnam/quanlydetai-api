@@ -694,12 +694,6 @@ export default class ProjectOutlineAppraisalService {
       message: session.decisionCode || `Phiên #${session.id}`,
       link: `/projects/defenses/${session.id}`,
     })
-    await NotificationService.pushToPermission('project.budget_confirm', {
-      type: 'PROJECT_UPDATE',
-      title: 'QĐ HĐ thẩm định đã ký — chờ TC-HC phát hành',
-      message: session.decisionCode || `Phiên #${session.id}`,
-      link: `/projects/defenses/${session.id}`,
-    })
 
     return session
   }
