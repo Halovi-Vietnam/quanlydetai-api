@@ -10,6 +10,8 @@ export type SendEmailOpts = {
   relatedId?: number
   /** HTML tùy chọn; mặc định gửi plain text */
   html?: string
+  /** File đính kèm; không lưu vào email_logs */
+  attachments?: Array<{ filename: string; content: Buffer }>
 }
 
 /**
@@ -55,6 +57,7 @@ export default class EmailLogService {
         subject: opts.subject,
         text: opts.body,
         html: opts.html,
+        attachments: opts.attachments,
       })
       log.status = 'SENT'
       log.errorMessage = null

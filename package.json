@@ -68,6 +68,7 @@
     "ioredis": "^6.0.0",
     "luxon": "^3.7.2",
     "nodemailer": "^9.0.3",
+    "pdfmake": "^0.3.16",
     "pg": "^8.18.0",
     "pizzip": "^3.3.0",
     "reflect-metadata": "^0.2.2",

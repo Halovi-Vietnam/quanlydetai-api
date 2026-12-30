@@ -65,6 +65,10 @@ export default defineConfig({
       file: () => import('#start/module56_reminder'),
       environment: ['web'],
     },
+    {
+      file: () => import('#start/dashboard_report'),
+      environment: ['web'],
+    },
   ],
 
   /*

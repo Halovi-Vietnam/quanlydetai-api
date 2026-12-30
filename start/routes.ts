@@ -40,6 +40,7 @@ import ProjectModule56Controller from '#controllers/project_module56_controller'
 import CallForProposalsController from '#controllers/call_for_proposals_controller'
 import ProposalRegistrationsController from '#controllers/proposal_registrations_controller'
 import HomeController from '#controllers/home_controller'
+import ExecutiveDashboardController from '#controllers/executive_dashboard_controller'
 import KpisController from '#controllers/kpis_controller'
 import AdminResearchOutputTypesController from '#controllers/admin/research_output_types_controller'
 import AdminResearchOutputRulesController from '#controllers/admin/research_output_rules_controller'
@@ -1173,14 +1174,27 @@ router
     router.get('/workflow-steps', [HomeController, 'workflowSteps'])
     router.get('/pending-proposals', [HomeController, 'pendingProposals'])
     router.get('/delayed-projects', [HomeController, 'delayedProjects'])
-    router.get('/charts', [HomeController, 'charts'])
-    router.get('/top-projects', [HomeController, 'topProjects'])
-    router.get('/top-researchers', [HomeController, 'topResearchers'])
-    router.get('/warnings', [HomeController, 'warnings'])
     router.get('/overview', [HomeController, 'overview'])
   })
   .prefix('/api/home')
   .middleware([middleware.auth()])
+
+// --- Dashboard điều hành: số liệu, xuất báo cáo, lịch gửi email
+router
+  .group(() => {
+    router.get('/', [ExecutiveDashboardController, 'show'])
+    router.get('/export-excel', [ExecutiveDashboardController, 'excel'])
+    router.get('/export-pdf', [ExecutiveDashboardController, 'pdf'])
+    // Gửi số liệu ra ngoài qua email nên đòi thêm quyền xuất báo cáo
+    router
+      .group(() => {
+        router.get('/schedule', [ExecutiveDashboardController, 'schedule'])
+        router.put('/schedule', [ExecutiveDashboardController, 'updateSchedule'])
+      })
+      .use(middleware.permission('report.export'))
+  })
+  .prefix('/api/home/executive')
+  .middleware([middleware.auth(), middleware.permission('dashboard.view_all')])
 
 // --- KPI Engine (giờ NCKH theo QĐ 1883)
 router

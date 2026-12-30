@@ -6,6 +6,7 @@ export type SendMailPayload = {
   subject: string
   text: string
   html?: string
+  attachments?: Array<{ filename: string; content: Buffer }>
 }
 
 /**
@@ -106,6 +107,7 @@ export default class MailService {
       subject: payload.subject,
       text: payload.text,
       html: payload.html || undefined,
+      attachments: payload.attachments,
     })
     // Timeout cứng — không để job broadcast kẹt 1 mail
     const timeoutMs = 25_000

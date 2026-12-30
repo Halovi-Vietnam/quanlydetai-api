@@ -2,7 +2,6 @@ import type { HttpContext } from '@adonisjs/core/http'
 import Idea from '#models/idea'
 import ProjectProposal from '#models/project_proposal'
 import Notification from '#models/notification'
-import User from '#models/user'
 import CouncilSession from '#models/council_session'
 import Student from '#models/student'
 import ScientificProfile from '#models/scientific_profile'
@@ -668,137 +667,6 @@ export default class HomeController {
   }
 
   /**
-   * GET /api/home/charts (LANH_DAO only)
-   */
-  async charts({ auth, response }: HttpContext) {
-    const user = auth.use('api').user!
-    const hasPerm = await PermissionService.userHasPermission(user.id, 'idea.approve') ||
-      await PermissionService.userHasPermission(user.id, 'project.approve') ||
-      await PermissionService.userHasPermission(user.id, 'dashboard.view_all')
-    if (!hasPerm) {
-      return response.forbidden({ success: false, message: 'Chỉ người có quyền phê duyệt/xem dashboard được xem.' })
-    }
-    const allApproved = await ProjectProposal.query()
-      .where('status', 'APPROVED')
-      .select('year', 'level')
-    const byYearMap = new Map<number, number>()
-    const byLevelMap = new Map<string, number>()
-    for (const p of allApproved) {
-      byYearMap.set(p.year, (byYearMap.get(p.year) ?? 0) + 1)
-      byLevelMap.set(p.level, (byLevelMap.get(p.level) ?? 0) + 1)
-    }
-    const projectsByYear = Array.from(byYearMap.entries())
-      .sort((a, b) => a[0] - b[0])
-      .map(([year, value]) => ({ year: String(year), value }))
-    const projectsByLevel = Array.from(byLevelMap.entries())
-      .map(([level, value]) => ({ name: LEVEL_LABELS[level] ?? level, value }))
-      .sort((a, b) => b.value - a.value)
-    const months = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11', 'T12']
-    const growthTrend = months.slice(0, 4).flatMap((month, i) => [
-      { month, value: 10 + i * 2, type: 'Đề tài mới' },
-      { month, value: 5 + i, type: 'Nghiệm thu' },
-    ])
-    return response.ok({
-      success: true,
-      data: {
-        projectsByYear:
-          projectsByYear.length > 0
-            ? projectsByYear
-            : [
-                { year: '2024', value: 118 },
-                { year: '2025', value: 128 },
-              ],
-        projectsByLevel:
-          projectsByLevel.length > 0
-            ? projectsByLevel
-            : [
-                { name: 'Cấp Trường', value: 75 },
-                { name: 'Cấp Bộ', value: 38 },
-                { name: 'Cấp Nhà nước', value: 15 },
-              ],
-        growthTrend,
-      },
-    })
-  }
-
-  /**
-   * GET /api/home/top-projects (LANH_DAO only)
-   */
-  async topProjects({ auth, request, response }: HttpContext) {
-    const user = auth.use('api').user!
-    const hasPerm = await PermissionService.userHasPermission(user.id, 'idea.approve') ||
-      await PermissionService.userHasPermission(user.id, 'dashboard.view_all')
-    if (!hasPerm) {
-      return response.forbidden({ success: false, message: 'Chỉ người có quyền xem dashboard được xem.' })
-    }
-    const year = Number(request.input('year', 0))
-    const department = String(request.input('department', '')).trim()
-
-    const query = ProjectProposal.query().where('status', 'APPROVED')
-    if (year > 2000) query.where('year', year)
-    if (department) query.whereILike('owner_unit', `%${department}%`)
-
-    const list = await query
-      .orderBy('requested_budget_total', 'desc')
-      .limit(5)
-    const data = list.map((p) => ({
-      id: p.id,
-      code: p.code,
-      title: p.title,
-      level: LEVEL_LABELS[p.level] ?? p.level,
-      budget: p.requestedBudgetTotal ?? 0,
-      progress: 65,
-    }))
-    return response.ok({ success: true, data })
-  }
-
-  /**
-   * GET /api/home/top-researchers (LANH_DAO only)
-   */
-  async topResearchers({ auth, request, response }: HttpContext) {
-    const user = auth.use('api').user!
-    const hasPerm = await PermissionService.userHasPermission(user.id, 'dashboard.view_all')
-    if (!hasPerm) {
-      return response.forbidden({ success: false, message: 'Chỉ người có quyền xem dashboard được xem.' })
-    }
-    const year = Number(request.input('year', 0))
-    const department = String(request.input('department', '')).trim()
-
-    const ideaQuery = Idea.query().select('owner_id')
-    if (department) ideaQuery.whereILike('owner_unit', `%${department}%`)
-    const ideas = await ideaQuery
-
-    const propQuery = ProjectProposal.query()
-      .where('status', 'APPROVED')
-      .select('owner_id')
-    if (year > 2000) propQuery.where('year', year)
-    if (department) propQuery.whereILike('owner_unit', `%${department}%`)
-    const proposals = await propQuery
-    const ideaMap = new Map<number, number>()
-    for (const i of ideas) {
-      const id = i.ownerId
-      ideaMap.set(id, (ideaMap.get(id) ?? 0) + 1)
-    }
-    const proposalMap = new Map<number, number>()
-    for (const p of proposals) {
-      const id = p.ownerId
-      proposalMap.set(id, (proposalMap.get(id) ?? 0) + 1)
-    }
-    const userIds = new Set([...ideaMap.keys(), ...proposalMap.keys()])
-    const users = await User.query().whereIn('id', Array.from(userIds))
-    const combined = users.map((u) => ({
-      id: u.id,
-      name: u.fullName,
-      department: u.unit ?? '',
-      projectCount: proposalMap.get(u.id) ?? 0,
-      ideaCount: ideaMap.get(u.id) ?? 0,
-    }))
-    combined.sort((a, b) => b.projectCount * 2 + b.ideaCount - (a.projectCount * 2 + a.ideaCount))
-    const data = combined.slice(0, 5)
-    return response.ok({ success: true, data })
-  }
-
-  /**
    * GET /api/home/overview
    * Dashboard tổng quát cho nghiên cứu giảng viên/sinh viên và khởi nghiệp sinh viên.
    */
@@ -1095,46 +963,5 @@ export default class HomeController {
         alerts,
       },
     })
-  }
-
-  /**
-   * GET /api/home/warnings (LANH_DAO only)
-   */
-  async warnings({ auth, response }: HttpContext) {
-    const user = auth.use('api').user!
-    const hasPerm = await PermissionService.userHasPermission(user.id, 'dashboard.view_all')
-    if (!hasPerm) {
-      return response.forbidden({ success: false, message: 'Chỉ người có quyền xem dashboard được xem.' })
-    }
-    const delayed = await ProjectProposal.query()
-      .where('status', 'APPROVED')
-      .limit(1)
-    const data = [
-      ...delayed.map((p) => ({
-        id: `w-${p.id}`,
-        title: `Đề tài ${p.code} cần theo dõi tiến độ`,
-        type: 'DELAY',
-        severity: 'HIGH',
-        description: 'Tiến độ cần cập nhật trên hệ thống.',
-        link: `/projects/${p.id}`,
-      })),
-      {
-        id: 'w2',
-        title: 'Kinh phí Q4 chưa giải ngân',
-        type: 'BUDGET',
-        severity: 'MEDIUM',
-        description: '3 đề tài chưa hoàn thành thủ tục giải ngân Q4',
-        link: '/finance/pending',
-      },
-      {
-        id: 'w3',
-        title: 'Deadline nghiệm thu cuối năm',
-        type: 'DEADLINE',
-        severity: 'HIGH',
-        description: '5 đề tài cần nghiệm thu trước 31/12/2025',
-        link: '/projects/acceptance',
-      },
-    ]
-    return response.ok({ success: true, data })
   }
 }
