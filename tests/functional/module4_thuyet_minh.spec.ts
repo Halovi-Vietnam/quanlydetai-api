@@ -14,6 +14,9 @@ import ProjectOutlineDefenseMember from '#models/project_outline_defense_member'
 import ProjectContractService from '#services/project_contract_service'
 import ProjectOutlineMinutesService from '#services/project_outline_minutes_service'
 import { VN_ZONE, endOfVnDay } from '#utils/vn_day'
+import PhanQuyenSeeder from '#database/seeders/28_module5_role_permissions_seeder'
+import db from '@adonisjs/lucid/services/db'
+import PermissionService from '#services/permission_service'
 
 let seq = 0
 
@@ -77,6 +80,19 @@ test.group('Module 4 — thẩm định thuyết minh', (group) => {
     ;(await client.post(url).bearerToken(khtc.token)).assertStatus(403)
     const tchc = await taoUser(['project.contract_publish'])
     ;(await client.post(url).bearerToken(tchc.token)).assertStatus(404)
+  })
+
+  test('M4-PQ-03: seeder gỡ quyền tổ chức khỏi Hội đồng, giữ cho PKH', async ({ assert }) => {
+    const codes = ['project.defense_manage', 'project.selection_manage']
+    const hd = await taoUser([...codes, 'project.blind_review_score'], 'HD')
+    const pkh = await taoUser(codes, 'RESEARCH_OFFICE')
+    await new PhanQuyenSeeder(db.connection()).run()
+    const quyenHd = await PermissionService.getUserPermissions(hd.user.id)
+    assert.include(quyenHd, 'project.blind_review_score')
+    for (const code of codes) {
+      assert.notInclude(quyenHd, code)
+      assert.include(await PermissionService.getUserPermissions(pkh.user.id), code)
+    }
   })
 
   test('M4-PQ-05: PKH không phê duyệt thuyết minh thay BGH', async ({ assert }) => {

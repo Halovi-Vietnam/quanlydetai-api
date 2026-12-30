@@ -162,6 +162,13 @@ test.group('Module 5 — hợp đồng, tạm ứng', (group) => {
     assert.isNull(outline.executionStatus)
   })
 
+  test('M5-PQ-01, M5-PQ-05: seeder gỡ quyền hợp đồng khỏi GV', async ({ assert }) => {
+    const gv = await taoUser(['project.contract_manage'], 'GV')
+    await new Module5RoleSeeder(db.connection()).run()
+    const codes = await PermissionService.getUserPermissions(gv.user.id)
+    assert.notInclude(codes, 'project.contract_manage')
+  })
+
   test('M5-PQ-03, M5-PQ-04, M5-AM-11: seeder trả quyền về đúng phòng', async ({ assert }) => {
     const pkh = await taoUser(
       ['project.review', 'project.outline_approve', 'project.budget_confirm'],
@@ -169,11 +176,17 @@ test.group('Module 5 — hợp đồng, tạm ứng', (group) => {
     )
     const bgh = await taoUser(['project.contract_manage'], 'BAN_GIAM_HIEU')
     const khtc = await taoUser(['project.outline_approve'], 'KH_TC')
+    const QUYEN_KIEM = [
+      ...['project.review', 'project.contract_manage', 'project.outline_approve'],
+      ...['project.budget_confirm', 'project.contract_publish', 'project.procurement_handle'],
+      ...['finance.view', 'finance.approve'],
+    ]
     const quyen = async () =>
       Promise.all(
         [pkh, bgh, khtc].map(async ({ user }) => {
           const codes = await PermissionService.getUserPermissions(user.id)
-          return [...codes].sort()
+          // Vai trò có sẵn trong DB có thể kèm quyền khác, không thuộc phạm vi seeder
+          return codes.filter((c) => QUYEN_KIEM.includes(c)).sort()
         })
       )
     const chay = () => new Module5RoleSeeder(db.connection()).run()
