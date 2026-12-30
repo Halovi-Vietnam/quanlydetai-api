@@ -119,6 +119,26 @@ test.group('Module 5 — hợp đồng, tạm ứng', (group) => {
     assert.equal(outline.executionStatus, 'HOAN_THANH')
   })
 
+  test('M5-INT-10..12: hợp đồng chưa ký thì không lưu, không nộp nghiệm thu', async ({
+    client,
+    assert,
+  }) => {
+    const chuNhiem = await taoUser()
+    const outline = await taoNhiemVu(chuNhiem.user, 'DANG_THUC_HIEN')
+    await outline.merge({ executionStatus: null }).save()
+    for (const duong of ['dossier', 'evaluation-request']) {
+      for (const submit of [false, true]) {
+        const res = await client
+          .put(`/api/module56/final/${outline.id}/${duong}`)
+          .bearerToken(chuNhiem.token)
+          .json({ submit })
+        res.assertStatus(422)
+      }
+    }
+    await outline.refresh()
+    assert.isNull(outline.executionStatus)
+  })
+
   test('M5-PQ-03, M5-PQ-04, M5-AM-11: seeder trả quyền về đúng phòng', async ({ assert }) => {
     const pkh = await taoUser(
       ['project.review', 'project.outline_approve', 'project.budget_confirm'],

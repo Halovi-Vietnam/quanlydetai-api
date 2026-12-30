@@ -373,8 +373,7 @@ export default class ProjectFinalService {
     assertReady(outline)
     await assertCnnv(userId, outline)
     const row = await this.ensure(outline.id)
-    const allowed = !outline.executionStatus || ['DANG_THUC_HIEN', 'DGCK_DRAFT', 'DGCK_BS'].includes(outline.executionStatus)
-    if (!allowed) throw new Error('BAD_EXECUTION_STATUS')
+    assertExecution(outline, ['DANG_THUC_HIEN', 'DGCK_DRAFT', 'DGCK_BS'])
     if (submit && !this.canSubmitNow(outline, row)) throw new Error('FINAL_NOT_OPEN')
 
     row.summaryFile = parseOneFile(body.summaryFile ?? body.summary_file, FILE_LIMIT.summary)
@@ -384,7 +383,7 @@ export default class ProjectFinalService {
     row.products = this.parseProducts(outline, body.products)
     row.councilFile = parseOneFile(body.councilFile ?? body.council_file)
     row.publicationsNote = String(body.publicationsNote ?? body.publications_note ?? '').trim() || null
-    if (!outline.executionStatus || outline.executionStatus === 'DANG_THUC_HIEN') {
+    if (outline.executionStatus === 'DANG_THUC_HIEN') {
       outline.executionStatus = 'DGCK_DRAFT'
     }
     if (submit) {
@@ -2227,10 +2226,7 @@ export default class ProjectFinalService {
     assertReady(outline)
     await assertCnnv(userId, outline)
     const row = await this.ensure(outline.id)
-    const allowed =
-      !outline.executionStatus ||
-      ['DANG_THUC_HIEN', 'DGCK_DRAFT', 'DGCK_BS'].includes(outline.executionStatus)
-    if (!allowed) throw new Error('BAD_EXECUTION_STATUS')
+    assertExecution(outline, ['DANG_THUC_HIEN', 'DGCK_DRAFT', 'DGCK_BS'])
 
     // Đơn đề nghị BM-05.01 đã ký / hoàn chỉnh
     row.summaryFile = parseOneFile(
@@ -2310,7 +2306,7 @@ export default class ProjectFinalService {
     }
     row.publicationsNote = JSON.stringify(meta)
 
-    if (!outline.executionStatus || outline.executionStatus === 'DANG_THUC_HIEN') {
+    if (outline.executionStatus === 'DANG_THUC_HIEN') {
       outline.executionStatus = 'DGCK_DRAFT'
     }
 
