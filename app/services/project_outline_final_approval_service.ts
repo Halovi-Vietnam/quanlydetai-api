@@ -20,8 +20,7 @@ export default class ProjectOutlineFinalApprovalService {
   static async canBgh(userId: number) {
     return (
       (await PermissionService.userHasPermission(userId, 'project.outline_approve')) ||
-      (await PermissionService.userHasPermission(userId, 'project.approve')) ||
-      (await PermissionService.userHasPermission(userId, 'project.selection_approve'))
+      (await PermissionService.userHasPermission(userId, 'project.approve'))
     )
   }
 

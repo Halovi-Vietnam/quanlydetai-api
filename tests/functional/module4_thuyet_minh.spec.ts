@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import testUtils from '@adonisjs/core/services/test_utils'
 import { DateTime } from 'luxon'
+import ProjectOutlineFinalApprovalService from '#services/project_outline_final_approval_service'
 import User from '#models/user'
 import Role from '#models/role'
 import Permission from '#models/permission'
@@ -76,6 +77,13 @@ test.group('Module 4 — thẩm định thuyết minh', (group) => {
     ;(await client.post(url).bearerToken(khtc.token)).assertStatus(403)
     const tchc = await taoUser(['project.contract_publish'])
     ;(await client.post(url).bearerToken(tchc.token)).assertStatus(404)
+  })
+
+  test('M4-PQ-05: PKH không phê duyệt thuyết minh thay BGH', async ({ assert }) => {
+    const pkh = await taoUser(['project.review', 'project.selection_approve'])
+    const bgh = await taoUser(['project.outline_approve'])
+    assert.isFalse(await ProjectOutlineFinalApprovalService.canBgh(pkh.user.id))
+    assert.isTrue(await ProjectOutlineFinalApprovalService.canBgh(bgh.user.id))
   })
 
   test('endOfVnDay hiểu ISO có giờ theo ngày Việt Nam', ({ assert }) => {
