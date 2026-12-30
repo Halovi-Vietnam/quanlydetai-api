@@ -813,8 +813,10 @@ router
     router.get('/:id/publications/:pubId/authors', [ProfilesController, 'profilePublicationAuthors'])
     router.get('/:id/publications', [ProfilesController, 'profilePublications'])
     router.get('/:id', [ProfilesController, 'show'])
-    router.post('/:id/verify', [ProfilesController, 'verify'])
-    router.post('/:id/request-more-info', [ProfilesController, 'requestMoreInfo'])
+    router.post('/:id/verify', [ProfilesController, 'verify']).use(middleware.permission('profile.verify'))
+    router
+      .post('/:id/request-more-info', [ProfilesController, 'requestMoreInfo'])
+      .use(middleware.permission('profile.verify'))
     router.get('/:id/verify-logs', [ProfilesController, 'verifyLogs'])
   })
   .prefix('/api/profiles')

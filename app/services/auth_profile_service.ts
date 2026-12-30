@@ -22,6 +22,7 @@ export interface MeDataDto {
   fullName: string
   phone: string | null
   status: string
+  unit: string | null
   departmentId: number | null
   department: MeDepartmentDto | null
   roles: MeRoleDto[]
@@ -70,6 +71,7 @@ export default class AuthProfileService {
       fullName: user.fullName,
       phone: user.phone ?? null,
       status: user.isActive ? 'ACTIVE' : 'INACTIVE',
+      unit: department?.name ?? user.unit ?? null,
       departmentId: user.departmentId ?? null,
       department,
       roles,

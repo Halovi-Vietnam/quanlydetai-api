@@ -15,6 +15,8 @@ import {
 } from '#validators/idea_validator'
 import type { IdeaStatus } from '#models/idea'
 import { resolveUserUnitLabel } from '#utils/user_unit'
+import { resolveEffectiveProfileUnit } from '#services/profile_unit_sync_service'
+import ScientificProfile from '#models/scientific_profile'
 import { areActiveProcessTypeCodes, isActiveFieldName } from '#utils/catalog_assert'
 import IdeaToProposalService from '#services/idea_to_proposal_service'
 import ProjectProposal from '#models/project_proposal'
@@ -235,7 +237,12 @@ export default class IdeasController {
     }
 
     const code = await Idea.generateCode()
-    const ownerUnit = await resolveUserUnitLabel(user)
+    const profile = await ScientificProfile.query()
+      .where('user_id', user.id)
+      .preload('departmentUnit')
+      .first()
+    const ownerName = (profile?.fullName || '').trim() || user.fullName
+    const ownerUnit = resolveEffectiveProfileUnit(profile, await resolveUserUnitLabel(user))
     const idea = await Idea.create({
       code,
       title: payload.title,
@@ -243,7 +250,7 @@ export default class IdeasController {
       field: payload.field,
       suitableLevels: levels,
       ownerId: user.id,
-      ownerName: user.fullName,
+      ownerName,
       ownerUnit,
       status: 'DRAFT',
     })
