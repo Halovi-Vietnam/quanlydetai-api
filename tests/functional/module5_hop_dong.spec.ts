@@ -144,4 +144,17 @@ test.group('Module 5 — hợp đồng, tạm ứng', (group) => {
     await chay()
     assert.deepEqual(await quyen(), sau)
   })
+
+  test('TC-INT-008: phòng xem được hợp đồng thì nạp được thuyết minh', async ({ client }) => {
+    const chuNhiem = await taoUser()
+    const outline = await taoNhiemVu(chuNhiem.user, 'DANG_THUC_HIEN')
+    const url = `/api/project-outlines/${outline.id}`
+    const khtc = await taoUser(['project.budget_confirm'])
+    ;(await client.get(url).bearerToken(khtc.token)).assertStatus(200)
+    const gvKhac = await taoUser(['project.view'])
+    ;(await client.get(url).bearerToken(gvKhac.token)).assertStatus(403)
+    // Chưa sang Module 5 thì phòng tài chính chưa được xem
+    await outline.merge({ module5Opened: false }).save()
+    ;(await client.get(url).bearerToken(khtc.token)).assertStatus(403)
+  })
 })

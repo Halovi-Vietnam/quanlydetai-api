@@ -10,6 +10,7 @@ import ProjectOutlineRevisionService from '#services/project_outline_revision_se
 import ProjectOutlineFinalApprovalService from '#services/project_outline_final_approval_service'
 import OutlineExportService from '#services/outline_export_service'
 import OutlinePrincipalService from '#services/outline_principal_service'
+import ProjectContractFlowService from '#services/project_contract_flow_service'
 import ScientificProfileAdminService from '#services/scientific_profile_admin_service'
 import {
   updateOutlineDraftValidator,
@@ -323,7 +324,9 @@ export default class ProjectOutlinesController {
       !(await this.assertCanWriteOutline(outline, user.id)) &&
       !isPkh &&
       !isAdmin &&
-      !theoDoi
+      !theoDoi &&
+      // Trang hợp đồng nạp thuyết minh: phòng được xem hợp đồng thì xem được
+      !(outline.module5Opened && (await ProjectContractFlowService.canViewOffice(user.id)))
     ) {
       return response.forbidden({ success: false, message: 'Không có quyền xem.' })
     }

@@ -469,7 +469,7 @@ export default class ProjectContractFlowService {
   }
 
   /** Văn phòng xem HĐ — không dùng project.view (BASIC/NCV) */
-  private static async canViewOffice(userId: number) {
+  static async canViewOffice(userId: number) {
     return (
       (await hasPerm(userId, 'project.contract_manage')) ||
       (await hasPerm(userId, 'project.outline_approve')) ||
