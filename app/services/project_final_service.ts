@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon'
 import fs from 'node:fs/promises'
 import db from '@adonisjs/lucid/services/db'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import User from '#models/user'
 import ProjectContract from '#models/project_contract'
 import ProjectFinalCase from '#models/project_final_case'
@@ -28,7 +29,11 @@ import {
 } from '#utils/docx_merge_helper'
 import { buildSanPhamYeuCauOoxml } from '#utils/outline_thuyet_minh_merge'
 import { buildFormDocx } from '#utils/simple_docx'
-import { canReopenFinalMinutes, hasCouncilQuorum } from '#services/module56_rules'
+import {
+  canReopenFinalMinutes,
+  hasCouncilQuorum,
+  soLieuThanhLy,
+} from '#services/module56_rules'
 import {
   BUDGET_LINE_CODES,
   CLASSIFICATION_LABEL,
@@ -42,7 +47,7 @@ import {
   type CouncilRole,
   type FinalClassification,
 } from '#constants/module56'
-import { DATETIME_FORMAT } from '#constants/datetime_formats'
+import { vnDateTime } from '#utils/vn_day'
 import { formatVndPlain, numberToVietnameseWords } from '#utils/vietnamese_number_words'
 import { buildFinalCouncilInviteEmail } from '#utils/final_council_invite_email'
 import {
@@ -52,7 +57,6 @@ import {
   assertReady,
   budgetSnapshot,
   hasPerm,
-  isCnnv,
   iso,
   loadOutline,
   money,
@@ -61,6 +65,7 @@ import {
   taskUserIds,
   today,
   writeLedger,
+  duocXemNhiemVu,
 } from '#services/module56_common'
 
 /**
@@ -461,7 +466,7 @@ export default class ProjectFinalService {
   static async saveCouncil(outlineId: number, userId: number, body: Record<string, unknown>) {
     await assertPerm(userId, 'project.contract_manage')
     const outline = await loadOutline(outlineId)
-    assertExecution(outline, ['DGCK_HOP_HD'])
+    assertExecution(outline, ['DGCK_CHO_PKH', 'DGCK_HOP_HD'])
     const row = await this.ensure(outline.id)
     if (row.minutesLocked) throw new Error('MINUTES_LOCKED')
     const meetingAt = DateTime.fromISO(String(body.meetingAt || body.meeting_at || ''))
@@ -489,11 +494,18 @@ export default class ProjectFinalService {
     row.meetingLocation = String(body.location || body.meetingLocation || '').trim() || null
     row.reviewDeadline = meetingAt.minus({ days: tight ? 1 : 7 })
     row.councilMembers = members
+    // Lập xong hội đồng mới tính là PKH đã duyệt hồ sơ
+    if (outline.executionStatus === 'DGCK_CHO_PKH') {
+      row.briefPagesOk = true
+      row.pkhNote = null
+      outline.executionStatus = 'DGCK_HOP_HD'
+    }
     await row.save()
+    await outline.save()
     // Chuông + email: dẫn thẳng tới hồ sơ đề nghị đánh giá KQNV CNNV đã nộp
     // Link trang phiếu đánh giá KQCK độc lập
     const dossierPath = `/projects/final-eval/${outline.id}`
-    const when = meetingAt.toFormat(DATETIME_FORMAT)
+    const when = vnDateTime(meetingAt)
     for (const m of members) {
       await NotificationService.push(m.userId, {
         type: 'PROJECT_UPDATE',
@@ -720,6 +732,13 @@ export default class ProjectFinalService {
       .filter(Boolean)
       .join('\n')
     if (!discussion) throw new Error('MINUTES_INCOMPLETE')
+    // Thư ký được kết luận khác kết quả phiếu nhưng phải ghi lý do. Đếm từ phiếu đã nộp, không tin số FE gửi
+    const demPhieu = (xl: FinalClassification) => sheets.filter((s) => s.reportComment === xl).length
+    const khacPhieu =
+      demPhieu(classification) <
+      Math.max(demPhieu('DAT_YEU_CAU'), demPhieu('CAN_BO_SUNG'), demPhieu('KHONG_DAT'))
+    const voteDiffReason = khacPhieu ? String(body.voteDiffReason ?? '').trim() : ''
+    if (khacPhieu && !voteDiffReason) throw new Error('VOTE_DIFF_REASON_REQUIRED')
     const voteDat = Number(body.voteDat ?? body.phieuDat ?? 0)
     const voteBoSung = Number(body.voteBoSung ?? body.phieuBoSung ?? 0)
     const voteKhongDat = Number(body.voteKhongDat ?? body.phieuKhongDat ?? 0)
@@ -772,6 +791,7 @@ export default class ProjectFinalService {
         String(body.completeChecker ?? body.nguoiKiemTra ?? '').trim() || undefined,
       nextAction: nextAction || undefined,
       otherRecommendation: otherRecommendation || undefined,
+      voteDiffReason: voteDiffReason || undefined,
     }
 
     const chuTich =
@@ -783,7 +803,7 @@ export default class ProjectFinalService {
       members.find((m) => String((m as any).role) === 'THU_KY')?.fullName ||
       ''
     const meetingAt = row.meetingAt
-      ? row.meetingAt.toFormat(DATETIME_FORMAT)
+      ? vnDateTime(row.meetingAt)
       : ''
     const thoiGianDiaDiem = [meetingAt, row.meetingLocation].filter(Boolean).join(' — ')
     const ketLuanText =
@@ -821,7 +841,9 @@ export default class ProjectFinalService {
       phieu_bo_sung: String(voteBoSung),
       phieu_khong_dat: String(voteKhongDat),
       so_quyen_bieu_quyet: String(voteEligible),
-      ket_luan: ketLuanText,
+      ket_luan: voteDiffReason
+        ? `${ketLuanText}\nLý do kết luận khác kết quả phiếu: ${voteDiffReason}`
+        : ketLuanText,
       noi_dung_hoan_thien: noiDungHoanThien,
       thoi_han: minutes.completeDeadline || '',
       nguoi_kiem_tra: minutes.completeChecker || '',
@@ -1496,12 +1518,17 @@ export default class ProjectFinalService {
     await assertCnnv(userId, outline)
     const row = await this.ensure(outline.id)
     if (row.liquidationStatus !== 'TL_CHO_CNNV') throw new Error('BAD_STATUS')
-    row.liqCnnvSignedAt = DateTime.now()
-    row.liquidationStatus = 'TL_HIEU_LUC'
-    outline.executionStatus = 'HOAN_THANH'
-    await row.save()
-    await outline.save()
-    await this.writeProfiles(outline, row.classification)
+    // Chung transaction: ghi e-CV hỏng thì chưa hoàn thành, chủ nhiệm còn xác nhận lại được
+    await db.transaction(async (trx) => {
+      row.useTransaction(trx)
+      outline.useTransaction(trx)
+      row.liqCnnvSignedAt = DateTime.now()
+      row.liquidationStatus = 'TL_HIEU_LUC'
+      outline.executionStatus = 'HOAN_THANH'
+      await row.save()
+      await outline.save()
+      await this.writeProfiles(outline, row.classification, trx)
+    })
     return this.show(outline.id, userId)
   }
 
@@ -1644,7 +1671,6 @@ export default class ProjectFinalService {
   }
 
   private static async assertSee(userId: number, outline: Awaited<ReturnType<typeof loadOutline>>) {
-    if (await isCnnv(userId, outline)) return
     const row = await ProjectFinalCase.query().where('project_outline_id', outline.id).first()
     if (
       (row?.councilMembers || []).some(
@@ -1654,11 +1680,12 @@ export default class ProjectFinalService {
       return
     }
     if (
-      (await hasPerm(userId, 'project.contract_manage')) ||
-      (await hasPerm(userId, 'project.outline_approve')) ||
-      (await hasPerm(userId, 'project.contract_publish')) ||
-      (await hasPerm(userId, 'project.budget_confirm')) ||
-      (await hasPerm(userId, 'project.view'))
+      await duocXemNhiemVu(userId, outline, [
+        'project.contract_manage',
+        'project.outline_approve',
+        'project.contract_publish',
+        'project.budget_confirm',
+      ])
     ) {
       return
     }
@@ -1783,7 +1810,7 @@ export default class ProjectFinalService {
       {
         heading: '3. Thời gian và địa điểm',
         lines: [
-          `Thời gian họp: ${row.meetingAt?.toFormat(DATETIME_FORMAT) || ''}`,
+          `Thời gian họp: ${(row.meetingAt && vnDateTime(row.meetingAt)) || ''}`,
           `Địa điểm: ${row.meetingLocation || ''}`,
         ],
       },
@@ -1806,6 +1833,9 @@ export default class ProjectFinalService {
           `Khối lượng: ${minutes.volume}`,
           `Chất lượng: ${minutes.quality}`,
           `Xếp loại: ${CLASSIFICATION_LABEL[classification]}`,
+          ...(minutes.voteDiffReason
+            ? [`Lý do kết luận khác kết quả phiếu: ${minutes.voteDiffReason}`]
+            : []),
           `Kiến nghị: ${minutes.recommendation}`,
         ],
       },
@@ -1822,8 +1852,7 @@ export default class ProjectFinalService {
     const advanced = finance.reduce((s, l) => s + l.advanced, 0)
     const spent = finance.reduce((s, l) => s + l.spent, 0)
     const settled = finance.reduce((s, l) => s + l.settled, 0)
-    const ton = Math.max(0, advanced - settled)
-    const soThanhToanBs = Math.max(0, settled - advanced)
+    const { daCap, conTon: ton, traThem: soThanhToanBs } = soLieuThanhLy(advanced, spent, settled)
     // Chọn hoàn trả → ghi số tồn; không phát sinh → 0
     const soHoanTra = row.surplusHandling === 'HOAN_TRA' ? ton : 0
     const assets = await ProjectAsset.query().where('project_outline_id', outline.id)
@@ -1894,8 +1923,8 @@ export default class ProjectFinalService {
       nguon_doi_ung: formatVndPlain(0),
       tong_nguon: formatVndPlain(kpTheoHd),
       tam_ung_dot_1: formatVndPlain(advanced),
-      tam_ung_dot_2: formatVndPlain(0),
-      tam_ung_luy_ke: formatVndPlain(advanced),
+      tam_ung_dot_2: formatVndPlain(spent),
+      tam_ung_luy_ke: formatVndPlain(daCap),
       gia_tri_quyet_toan: formatVndPlain(settled),
       thanh_toan_bo_sung: formatVndPlain(soThanhToanBs),
       thanh_toan_bo_sung_chu: soThanhToanBs
@@ -1906,7 +1935,7 @@ export default class ProjectFinalService {
       han_thanh_toan: '',
 
       // Alias mẫu cũ
-      kinh_phi_da_cap: formatVndPlain(advanced + spent),
+      kinh_phi_da_cap: formatVndPlain(daCap),
       kinh_phi_quyet_toan: formatVndPlain(settled),
       ton: formatVndPlain(ton),
       xu_ly_ton: row.surplusHandling === 'HOAN_TRA' ? 'Hoàn trả' : 'Không phát sinh',
@@ -2144,10 +2173,10 @@ export default class ProjectFinalService {
             .trim()
         )
         .filter(Boolean)
-    // Giống màn xem biên bản: clarifyContent || quality
+    // Khi 2.2 để trống, quality chỉ là bản sao của nhận xét chung (2.1) nên bỏ qua
     const nguonYKien =
       row.minutes?.clarifyContent ||
-      row.minutes?.quality ||
+      (row.minutes?.quality !== row.minutes?.discussion && row.minutes?.quality) ||
       (row.minutes?.recommendationLines || []).join('\n') ||
       row.minutes?.recommendation ||
       ''
@@ -2337,19 +2366,22 @@ export default class ProjectFinalService {
 
   private static async writeProfiles(
     outline: Awaited<ReturnType<typeof loadOutline>>,
-    classification: string | null
+    classification: string | null,
+    trx: TransactionClientContract
   ) {
-    const members = await ProjectOutlineMember.query().where('project_outline_id', outline.id)
+    const members = await ProjectOutlineMember.query({ client: trx }).where('project_outline_id', outline.id)
     const year = DateTime.now().year
     const budget = Number(outline.approvedBudget ?? outline.requestedBudget ?? 0)
     const targets: { profile: ScientificProfile; role: string }[] = []
     if (outline.ownerId) {
-      const ownerProfile = await ScientificProfile.query().where('user_id', outline.ownerId).first()
+      const ownerProfile = await ScientificProfile.query({ client: trx })
+        .where('user_id', outline.ownerId)
+        .first()
       if (ownerProfile) targets.push({ profile: ownerProfile, role: 'Chủ nhiệm' })
     }
     for (const member of members) {
       if (!member.profileId) continue
-      const profile = await ScientificProfile.find(member.profileId)
+      const profile = await ScientificProfile.find(member.profileId, { client: trx })
       if (!profile) continue
       if (targets.some((t) => t.profile.id === profile.id)) continue
       targets.push({ profile, role: member.role === 'PRINCIPAL' ? 'Chủ nhiệm' : 'Thành viên' })

@@ -43,6 +43,8 @@ export type MinutesBody = {
   /** XAC_NHAN_HOAN_THIEN | DANH_GIA_LAI */
   nextAction?: string
   otherRecommendation?: string
+  /** Lý do khi kết luận khác kết quả phiếu của hội đồng */
+  voteDiffReason?: string
   qdCouncilNo?: string
 }
 

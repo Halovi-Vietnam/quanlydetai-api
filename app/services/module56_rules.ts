@@ -152,3 +152,13 @@ export function canReopenFinalMinutes(input: {
   }
   return false
 }
+
+/** Số liệu tài chính BM-05.10: đã cấp lũy kế = tạm ứng + đã chi [QD-14] */
+export function soLieuThanhLy(advanced: number, spent: number, settled: number) {
+  const daCap = advanced + spent
+  return {
+    daCap,
+    conTon: Math.max(0, daCap - settled),
+    traThem: Math.max(0, settled - daCap),
+  }
+}

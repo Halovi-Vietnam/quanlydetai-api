@@ -24,9 +24,11 @@ import {
   pendingBudgetHoldByLine,
   remainingCumulative,
   writeLedger,
+  duocXemNhiemVu,
 } from '#services/module56_common'
 
 const OPEN = ['YCKT_DRAFT', 'YCKT_BS']
+const loaiPhieu = (kind: string) => (kind === 'THANH_TOAN' ? 'thanh toán' : 'tạm ứng')
 
 /**
  * BM.07 — tạm ứng ghi ADVANCE, thanh toán ghi SPENT (QD-02, QD-04).
@@ -244,7 +246,7 @@ export default class ProjectPaymentService {
         const firstId = created[0]?.id
         await NotificationService.pushToPermission('project.contract_manage', {
           type: 'PROJECT_UPDATE',
-          title: 'Hồ sơ tạm ứng chờ duyệt',
+          title: `Hồ sơ ${loaiPhieu(kind)} chờ duyệt`,
           message: `${outline.code}: ${tong.toLocaleString('vi-VN')} đ — ${lines.length} khoản chi`,
           link: firstId
             ? `/projects/payments/${firstId}`
@@ -292,7 +294,7 @@ export default class ProjectPaymentService {
     if (submit) {
       await NotificationService.pushToPermission('project.contract_manage', {
         type: 'PROJECT_UPDATE',
-        title: 'Hồ sơ tạm ứng chờ duyệt',
+        title: `Hồ sơ ${loaiPhieu(row.kind)} chờ duyệt`,
         message: `${outline.code}: ${amount.toLocaleString('vi-VN')} đ — ${budgetLineLabel(lineCode)}${overBudget ? ' (vượt dự toán)' : ''}`,
         link: `/projects/payments/${row.id}`,
       })
@@ -323,8 +325,8 @@ export default class ProjectPaymentService {
       await row.save()
       await NotificationService.pushToPermission('project.budget_confirm', {
         type: 'PROJECT_UPDATE',
-        title: 'Hồ sơ tạm ứng đã được phòng Khoa học chấp thuận',
-        message: `${outline.code}: xin vui lòng kiểm tra hồ sơ tạm ứng.`,
+        title: `Hồ sơ ${loaiPhieu(row.kind)} đã được phòng Khoa học chấp thuận`,
+        message: `${outline.code}: xin vui lòng kiểm tra hồ sơ ${loaiPhieu(row.kind)}.`,
         link: `/projects/payments/${row.id}`,
       })
     } else {
@@ -341,8 +343,8 @@ export default class ProjectPaymentService {
           type: 'PROJECT_UPDATE',
           title:
             action === 'return'
-              ? 'Hồ sơ tạm ứng cần bổ sung'
-              : 'Hồ sơ tạm ứng bị từ chối',
+              ? `Hồ sơ ${loaiPhieu(row.kind)} cần bổ sung`
+              : `Hồ sơ ${loaiPhieu(row.kind)} bị từ chối`,
           message: reason.trim(),
           link,
         })
@@ -395,14 +397,14 @@ export default class ProjectPaymentService {
       await row.save()
       await NotificationService.pushToPermission('project.contract_manage', {
         type: 'PROJECT_UPDATE',
-        title: 'Hồ sơ tạm ứng bị Phòng Tài chính từ chối',
+        title: `Hồ sơ ${loaiPhieu(row.kind)} bị Phòng Tài chính từ chối`,
         message: `${outline.code}: ${reason.trim()}`,
         link: linkHoSo,
       })
       if (outline.ownerId) {
         await NotificationService.push(outline.ownerId, {
           type: 'PROJECT_UPDATE',
-          title: 'Hồ sơ tạm ứng bị từ chối thanh toán',
+          title: `Hồ sơ ${loaiPhieu(row.kind)} bị từ chối thanh toán`,
           message: `${outline.code}: ${reason.trim()}`,
           link: linkTamUng,
         })
@@ -447,7 +449,7 @@ export default class ProjectPaymentService {
     }
     await NotificationService.pushToPermission('project.contract_manage', {
       type: 'PROJECT_UPDATE',
-      title: 'Hồ sơ tạm ứng đã được thanh toán',
+      title: `Hồ sơ ${loaiPhieu(row.kind)} đã được thanh toán`,
       message: `${outline.code}: chứng từ ${no}`,
       link: linkHoSo,
     })
@@ -486,11 +488,9 @@ export default class ProjectPaymentService {
     outline: Awaited<ReturnType<typeof loadOutline>>,
     _status?: string
   ) {
-    if (await isCnnv(userId, outline)) return
     if (
-      (await hasPerm(userId, 'project.contract_manage')) ||
       (await this.isTcViewer(userId)) ||
-      (await hasPerm(userId, 'project.view'))
+      (await duocXemNhiemVu(userId, outline, ['project.contract_manage', 'project.outline_approve']))
     ) {
       return
     }

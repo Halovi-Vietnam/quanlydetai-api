@@ -5,6 +5,7 @@ import {
   canReopenFinalMinutes,
   hasCouncilQuorum,
   mergeBm06Edits,
+  soLieuThanhLy,
 } from '#services/module56_rules'
 import { BUDGET_LINE_CODES, BUDGET_LINE_QUAN_LY } from '#constants/module56'
 
@@ -94,5 +95,11 @@ test.group('Module 5–6 — quy tắc thuần', () => {
     assert.equal(kept.ten_nhiem_vu, 'Mới')
     assert.equal(kept.dia_diem_ky, 'Đà Nẵng')
     assert.equal(kept.so_hop_dong, 'HD-1')
+  })
+
+  test('thanh lý: đã cấp gồm tạm ứng và đã chi', ({ assert }) => {
+    assert.deepEqual(soLieuThanhLy(20, 31, 51), { daCap: 51, conTon: 0, traThem: 0 })
+    assert.deepEqual(soLieuThanhLy(20, 31, 45), { daCap: 51, conTon: 6, traThem: 0 })
+    assert.deepEqual(soLieuThanhLy(20, 0, 24), { daCap: 20, conTon: 0, traThem: 4 })
   })
 })

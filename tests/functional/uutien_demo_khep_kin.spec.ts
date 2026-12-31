@@ -1,3 +1,5 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
 import { test } from '@japa/runner'
 import testUtils from '@adonisjs/core/services/test_utils'
 import { DateTime } from 'luxon'
@@ -5,6 +7,7 @@ import CallForProposal from '#models/call_for_proposal'
 import Idea from '#models/idea'
 import Notification from '#models/notification'
 import Permission from '#models/permission'
+import ProjectFinalSheet from '#models/project_final_sheet'
 import ProjectOutline from '#models/project_outline'
 import ProjectOutlineMember from '#models/project_outline_member'
 import ProjectProposal from '#models/project_proposal'
@@ -17,6 +20,8 @@ import UserRoleAssignment from '#models/user_role_assignment'
 import { taskUserIds } from '#services/module56_common'
 import ProjectOutlineService from '#services/project_outline_service'
 import ProposalRegistrationReviewService from '#services/proposal_registration_review_service'
+import { resolveGeneratedContractDir } from '#utils/docx_merge_helper'
+import { findAttachmentFilePath } from '#utils/upload_storage_helper'
 
 async function taoUser(...quyen: string[]) {
   const ma = `U${process.hrtime.bigint()}`
@@ -68,7 +73,12 @@ test.group('19 mục ưu tiên demo khép kín', (group) => {
     assert,
   }) => {
     const tacGia = await taoUser('project.view', 'project.create', 'project.update')
-    const chuNhiem = await taoUser('project.view', 'project.create', 'project.update')
+    const chuNhiem = await taoUser(
+      'project.view',
+      'project.create',
+      'project.update',
+      'project.outline_manage'
+    )
     const phong = await taoUser('idea.review', 'idea.approve', 'project.review')
     const idea = await Idea.create({
       code: `Y${process.hrtime.bigint()}`,
@@ -159,6 +169,150 @@ test.group('19 mục ưu tiên demo khép kín', (group) => {
     const ids = await taskUserIds(outline)
     assert.isTrue(ids.has(Number(chuNhiem.id)))
     assert.isTrue(ids.has(Number(thanhVien.id)))
+  })
+
+  test('Mời hội đồng cuối kỳ: thông báo ghi giờ họp theo giờ Việt Nam', async ({
+    client,
+    assert,
+  }) => {
+    const { user: chuNhiem } = await taoUser()
+    const phong = await taoUser('project.contract_manage')
+    const outline = await ProjectOutlineService.createFromProposal(
+      await taoDeXuat(chuNhiem.id),
+      chuNhiem.id
+    )
+    outline.executionStatus = 'DGCK_HOP_HD'
+    await outline.save()
+    const members = []
+    for (const role of ['CHU_TICH', 'THU_KY', 'PHAN_BIEN', 'PHAN_BIEN']) {
+      members.push({ userId: (await taoUser()).user.id, role })
+    }
+    // 18:30 UTC là 01:30 hôm sau ở Việt Nam: sai múi giờ thì lệch cả ngày
+    const r = await client
+      .put(`/api/module56/final/${outline.id}/council`)
+      .bearerToken(phong.token)
+      .json({ meetingAt: '2027-01-12T18:30:00.000Z', location: 'A1', members })
+    r.assertStatus(200)
+    const tin = await Notification.query().where('user_id', members[0].userId).firstOrFail()
+    assert.include(tin.message, '01:30 13/01/2027')
+  })
+
+  test('Lập hội đồng khi chờ PKH: lưu được mới duyệt hồ sơ', async ({ client, assert }) => {
+    const { user: chuNhiem } = await taoUser()
+    const phong = await taoUser('project.contract_manage')
+    const outline = await ProjectOutlineService.createFromProposal(
+      await taoDeXuat(chuNhiem.id),
+      chuNhiem.id
+    )
+    outline.executionStatus = 'DGCK_CHO_PKH'
+    await outline.save()
+    const members: { userId: number; role: string }[] = []
+    for (const role of ['CHU_TICH', 'THU_KY', 'PHAN_BIEN', 'PHAN_BIEN']) {
+      members.push({ userId: (await taoUser()).user.id, role })
+    }
+    const lap = (ds: typeof members) =>
+      client
+        .put(`/api/module56/final/${outline.id}/council`)
+        .bearerToken(phong.token)
+        .json({ meetingAt: '2027-01-12T02:00:00.000Z', location: 'A1', members: ds })
+    assert.notEqual((await lap(members.slice(0, 2))).status(), 200)
+    await outline.refresh()
+    assert.equal(outline.executionStatus, 'DGCK_CHO_PKH')
+    ;(await lap(members)).assertStatus(200)
+    await outline.refresh()
+    assert.equal(outline.executionStatus, 'DGCK_HOP_HD')
+  })
+
+  test('Biên bản cuối kỳ: kết luận khác kết quả phiếu phải có lý do', async ({ client, assert }) => {
+    const { user: chuNhiem } = await taoUser()
+    const phong = await taoUser('project.contract_manage')
+    const lap = async (phieu: string[]) => {
+      const outline = await ProjectOutlineService.createFromProposal(
+        await taoDeXuat(chuNhiem.id),
+        chuNhiem.id
+      )
+      outline.executionStatus = 'DGCK_HOP_HD'
+      await outline.save()
+      const members: { userId: number; role: string }[] = []
+      for (const role of ['CHU_TICH', 'THU_KY', 'PHAN_BIEN', 'PHAN_BIEN']) {
+        members.push({ userId: (await taoUser()).user.id, role })
+      }
+      const url = `/api/module56/final/${outline.id}`
+      const hd = await client
+        .put(`${url}/council`)
+        .bearerToken(phong.token)
+        .json({ meetingAt: '2027-01-12T02:00:00.000Z', location: 'A1', members })
+      hd.assertStatus(200)
+      for (const [i, reportComment] of phieu.entries()) {
+        await ProjectFinalSheet.create({
+          projectOutlineId: outline.id,
+          userId: members[i].userId,
+          productRows: [],
+          reportComment,
+          submittedAt: DateTime.now(),
+        })
+      }
+      return async (classification: string, voteDiffReason?: string) => {
+        const r = await client.post(`${url}/minutes`).bearerToken(phong.token).json({
+          presentUserIds: members.map((m) => m.userId),
+          discussion: 'Nhận xét chung',
+          classification,
+          voteDiffReason,
+        })
+        const word = r.body().data?.minutesFileUrl
+        if (word) await fs.unlink(path.join(await resolveGeneratedContractDir(), path.basename(word)))
+        return r
+      }
+    }
+
+    const deuDat = await lap(Array(4).fill('DAT_YEU_CAU'))
+    const thieu = await deuDat('CAN_BO_SUNG', '  ')
+    thieu.assertStatus(422)
+    assert.include(thieu.body().message, 'Cần nhập lý do')
+    const co = await deuDat('CAN_BO_SUNG', 'Hồ sơ thiếu thủ tục')
+    co.assertStatus(200)
+    assert.equal(co.body().data.minutes.voteDiffReason, 'Hồ sơ thiếu thủ tục')
+
+    // Trùng kết quả phiếu, hoặc phiếu ngang nhau, thì không cần lý do
+    ;(await (await lap(Array(4).fill('DAT_YEU_CAU')))('DAT_YEU_CAU')).assertStatus(200)
+    const ngang = await lap(['DAT_YEU_CAU', 'DAT_YEU_CAU', 'CAN_BO_SUNG', 'CAN_BO_SUNG'])
+    ;(await ngang('CAN_BO_SUNG')).assertStatus(200)
+  })
+
+  test('Tài khoản không có hồ sơ khoa học vẫn tải được chứng từ', async ({ client, assert }) => {
+    const phong = await taoUser('procurement.supply')
+    const tai = (url: string) =>
+      client
+        .post(url)
+        .bearerToken(phong.token)
+        .file('file', Buffer.from('%PDF-1.4\n%%EOF'), {
+          filename: 'hoa-don.pdf',
+          contentType: 'application/pdf',
+        })
+    const r = await tai('/api/uploads')
+    r.assertStatus(201)
+    const xem = await client.get(r.body().data.url).bearerToken(phong.token)
+    xem.assertStatus(200)
+    const tep = await findAttachmentFilePath(path.basename(r.body().data.url))
+    assert.isNotNull(tep)
+    await fs.unlink(tep!)
+    ;(await tai('/api/profile/me/attachments')).assertStatus(404)
+  })
+
+  test('Trang công khai không lộ ID nội bộ trước tên thành viên', async ({ client, assert }) => {
+    const { user } = await taoUser()
+    const o = await ProjectOutlineService.createFromProposal(await taoDeXuat(user.id), user.id)
+    await o.merge({ status: 'SAN_SANG_THUC_HIEN' }).save()
+    await ProjectOutlineMember.create({
+      projectOutlineId: o.id,
+      fullName: '1552 · Tiến sĩ · Nguyễn Văn An',
+      memberOrder: 2,
+      role: 'MEMBER',
+    })
+    const r = await client.get(`/api/public/projects/${o.id}`)
+    r.assertStatus(200)
+    const ten = r.body().data.members.map((m: { fullName: string }) => m.fullName)
+    assert.include(ten, 'Tiến sĩ · Nguyễn Văn An')
   })
 
   test('TC-M6-012: cổng công khai lọc được nhiều trạng thái một lúc', async ({

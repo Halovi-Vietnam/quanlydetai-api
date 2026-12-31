@@ -170,8 +170,9 @@ export default class PublicProjectsController {
           quality: p.quality ?? null,
         })),
         // Chỉ trả họ tên và vai trò thành viên — tuyệt đối không trả email/SĐT/CCCD
+        // Tên chọn từ hồ sơ được lưu dạng "1552 · Tiến sĩ · Họ tên": bỏ ID nội bộ
         members: (outline.members || []).map((m) => ({
-          fullName: m.fullName,
+          fullName: m.fullName.replace(/^\d+\s*·\s*/, ''),
           role: m.role,
         })),
       },
