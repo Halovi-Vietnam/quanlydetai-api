@@ -7,9 +7,15 @@ import Student from '#models/student'
 import ScientificProfile from '#models/scientific_profile'
 import ResearchOutputType from '#models/research_output_type'
 import Publication from '#models/publication'
+import ProjectOutline from '#models/project_outline'
+import ProjectProgressPeriod from '#models/project_progress_period'
+import ProjectProgressReport from '#models/project_progress_report'
+import SubmissionPeriod from '#models/submission_period'
 import PermissionService from '#services/permission_service'
 import DashboardOverviewService from '#services/dashboard_overview_service'
+import { today } from '#services/module56_common'
 import db from '@adonisjs/lucid/services/db'
+import { DateTime } from 'luxon'
 
 /** Nhãn trạng thái ý tưởng cho dashboard */
 const IDEA_STATUS_LABELS: Record<string, string> = {
@@ -75,6 +81,13 @@ function getCount(
   return Number((row.$extras as { total?: string | number } | undefined)?.total ?? 0)
 }
 
+/** Nhiệm vụ đang chạy: hợp đồng đã phát hành, chưa hoàn thành và chưa bị đình chỉ */
+function nhiemVuDangChay() {
+  return ProjectOutline.query()
+    .whereNotNull('execution_status')
+    .whereNotIn('execution_status', ['HOAN_THANH', 'DGCK_DINH_CHI'])
+}
+
 /**
  * API Dashboard: summary, tasks, notifications, my-projects, my-ideas, workflow, charts, v.v.
  * Dữ liệu thay đổi theo role (NCV/CNDT, PHONG_KH, LANH_DAO).
@@ -89,17 +102,12 @@ export default class HomeController {
     const hasPhongKH = await PermissionService.userHasPermission(user.id, 'idea.review') ||
       await PermissionService.userHasPermission(user.id, 'project.review') ||
       await PermissionService.userHasPermission(user.id, 'council.view')
-    const hasLanhDao = await PermissionService.userHasPermission(user.id, 'idea.approve') ||
-      await PermissionService.userHasPermission(user.id, 'project.approve')
 
     let data: Array<{
       key: string
       title: string
       value: number
       unit?: string
-      trend?: 'up' | 'down' | 'flat'
-      trendPercent?: number
-      diffText?: string
       icon?: string
       color?: string
     }> = []
@@ -110,17 +118,20 @@ export default class HomeController {
           // PKH chỉ xử lý được hồ sơ Khoa đã duyệt
           ProjectProposal.query().where('status', 'CHO_PKH').count('*', 'total').first(),
           Idea.query().where('status', 'SUBMITTED').count('*', 'total').first(),
-          ProjectProposal.query().where('status', 'APPROVED').count('*', 'total').first(),
-          CouncilSession.query().where('status', 'OPEN').count('*', 'total').first(),
+          nhiemVuDangChay().count('*', 'total').first(),
+          // Thông báo tuyển chọn đã phát hành và còn hạn nộp
+          SubmissionPeriod.query()
+            .where('status', 'OPEN')
+            .where('deadline_at', '>=', DateTime.now().toSQL())
+            .whereHas('callForProposal', (q) => q.where('status', 'PUBLISHED'))
+            .count('*', 'total')
+            .first(),
         ])
-      const registrationOpen = getCount(registrationRow)
       data = [
         {
           key: 'proposals_pending',
           title: 'Đề xuất mới chờ xử lý',
           value: getCount(proposalsPendingRow),
-          trend: 'up',
-          trendPercent: 25,
           icon: 'FileTextOutlined',
           color: '#1890ff',
         },
@@ -128,8 +139,6 @@ export default class HomeController {
           key: 'ideas_pending',
           title: 'Ý tưởng mới chờ sơ loại',
           value: getCount(ideasPendingRow),
-          trend: 'up',
-          trendPercent: 15,
           icon: 'BulbOutlined',
           color: '#faad14',
         },
@@ -137,77 +146,15 @@ export default class HomeController {
           key: 'projects_managing',
           title: 'Đề tài đang quản lý',
           value: getCount(projectsManagingRow),
-          trend: 'flat',
           icon: 'ProjectOutlined',
           color: '#52c41a',
         },
         {
           key: 'registration_open',
           title: 'Đợt đăng ký đang mở',
-          value: registrationOpen,
-          trend: registrationOpen > 0 ? 'up' : 'flat',
-          trendPercent: registrationOpen > 0 ? 100 : 0,
+          value: getCount(registrationRow),
           icon: 'CalendarOutlined',
           color: '#722ed1',
-        },
-      ]
-    } else if (hasLanhDao) {
-      const currentYear = new Date().getFullYear()
-      const [totalProjectsRow, budgetRow] = await Promise.all([
-        ProjectProposal.query()
-          .where('year', currentYear)
-          .where('status', 'APPROVED')
-          .count('*', 'total')
-          .first(),
-        ProjectProposal.query()
-          .where('status', 'APPROVED')
-          .sum('requested_budget_total as total')
-          .first(),
-      ])
-      const totalProjects = getCount(totalProjectsRow)
-      const totalBudget = Number(
-        (budgetRow?.$extras as { total?: string } | undefined)?.total ?? 0
-      )
-      const budgetInBillion = totalBudget / 1_000_000_000
-      data = [
-        {
-          key: 'total_projects_year',
-          title: 'Tổng đề tài trong năm',
-          value: totalProjects,
-          trend: 'up',
-          trendPercent: 18,
-          icon: 'ProjectOutlined',
-          color: '#1890ff',
-        },
-        {
-          key: 'budget_disbursed',
-          title: 'Kinh phí giải ngân',
-          value: Math.round(budgetInBillion * 10) / 10,
-          unit: 'tỷ đồng',
-          trend: 'up',
-          trendPercent: 22,
-          icon: 'DollarOutlined',
-          color: '#52c41a',
-        },
-        {
-          key: 'acceptance_rate',
-          title: 'Tỷ lệ nghiệm thu',
-          value: 85,
-          unit: '%',
-          trend: 'up',
-          trendPercent: 5,
-          icon: 'CheckCircleOutlined',
-          color: '#722ed1',
-        },
-        {
-          key: 'idea_conversion',
-          title: 'Ý tưởng → Đề tài',
-          value: 32,
-          unit: '%',
-          trend: 'down',
-          trendPercent: -3,
-          icon: 'RiseOutlined',
-          color: '#faad14',
         },
       ]
     } else {
@@ -215,12 +162,8 @@ export default class HomeController {
       const myProfile = await ScientificProfile.query().where('user_id', user.id).first()
       const profileId = myProfile ? Number(myProfile.id) : null
 
-      const [myProposalsRow, myIdeasRow, unreadRow, pubsRow] = await Promise.all([
-        ProjectProposal.query()
-          .where('owner_id', user.id)
-          .whereIn('status', ['SUBMITTED', 'CHO_PKH', 'APPROVED'])
-          .count('*', 'total')
-          .first(),
+      const [myProjectsRow, myIdeasRow, unreadRow, pubsRow] = await Promise.all([
+        nhiemVuDangChay().where('owner_id', user.id).count('*', 'total').first(),
         Idea.query().where('owner_id', user.id).count('*', 'total').first(),
         Notification.query()
           .where('user_id', user.id)
@@ -231,7 +174,7 @@ export default class HomeController {
           ? Publication.query().where('profile_id', profileId).count('*', 'total').first()
           : Promise.resolve(null),
       ])
-      const projectsInProgress = getCount(myProposalsRow)
+      const projectsInProgress = getCount(myProjectsRow)
       const ideasSubmitted = getCount(myIdeasRow)
       const unread = getCount(unreadRow)
       const publicationsCount = getCount(pubsRow)
@@ -272,16 +215,14 @@ export default class HomeController {
 
   /**
    * GET /api/home/tasks
-   * Danh sách công việc cần làm theo role (dữ liệu mẫu / aggregate)
+   * Danh sách công việc cần làm theo quyền, chỉ lấy từ dữ liệu thật
    */
   async tasks({ auth, response }: HttpContext) {
     const user = auth.use('api').user!
-    const coDuyet = await PermissionService.userHasPermission(user.id, 'idea.review') ||
-      await PermissionService.userHasPermission(user.id, 'project.review')
+    const soLoaiYTuong = await PermissionService.userHasPermission(user.id, 'idea.review')
+    const thamTraDeXuat = await PermissionService.userHasPermission(user.id, 'project.review')
     const coChamHoiDong = await PermissionService.userHasPermission(user.id, 'council.view') ||
       await PermissionService.userHasPermission(user.id, 'council.score')
-    const hasLanhDao = await PermissionService.userHasPermission(user.id, 'idea.approve') ||
-      await PermissionService.userHasPermission(user.id, 'project.approve')
 
     type TaskItem = {
       id: string
@@ -314,18 +255,17 @@ export default class HomeController {
       type: 'PHAN_HOI_DONG',
       title: `Phân hội đồng: ${s.title}`,
       relatedModule: 'IDEA',
-      dueDate: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19) + 'Z',
+      description: s.meetingDate ? `Họp ngày ${s.meetingDate.toFormat('dd/MM/yyyy')}` : undefined,
       status: 'PENDING',
       priority: 'HIGH',
       link: `/ideas/council?phien=${s.id}`,
     })
 
-    if (coDuyet) {
-      const ideasPending = await Idea.query().where('status', 'SUBMITTED').limit(5)
-      const proposalsPending = (await PermissionService.userHasPermission(
-        user.id,
-        'project.review'
-      ))
+    if (soLoaiYTuong || thamTraDeXuat) {
+      const ideasPending = soLoaiYTuong
+        ? await Idea.query().where('status', 'SUBMITTED').limit(5)
+        : []
+      const proposalsPending = thamTraDeXuat
         ? await ProjectProposal.query().where('status', 'CHO_PKH').limit(3)
         : []
       const sessionsOpen = coChamHoiDong ? await layPhienDangCham() : []
@@ -334,9 +274,8 @@ export default class HomeController {
           id: `task-idea-${i.id}`,
           type: 'SO_LOAI_Y_TUONG',
           title: `Sơ loại ý tưởng: ${i.title}`,
-          description: `Đợt ${i.createdAt.toFormat('yyyy')}`,
+          description: `Từ ${i.ownerName}`,
           relatedModule: 'IDEA' as const,
-          dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19) + 'Z',
           status: 'PENDING' as const,
           priority: 'HIGH' as const,
           link: '/ideas/review',
@@ -348,53 +287,14 @@ export default class HomeController {
           title: `Thẩm tra đề xuất: ${p.title}`,
           description: `Từ ${p.ownerName}`,
           relatedModule: 'PROJECT' as const,
-          dueDate: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19) + 'Z',
           status: 'PENDING' as const,
           priority: 'MEDIUM' as const,
           link: `/projects/register?id=${p.id}`,
         })),
       ].filter(Boolean) as TaskItem[]
-      if (data.length === 0) {
-        data = [
-          {
-            id: 'task1',
-            type: 'SO_LOAI_Y_TUONG',
-            title: 'Sơ loại ý tưởng mới',
-            description: 'Đợt 1 năm 2025',
-            relatedModule: 'IDEA',
-            dueDate: '2025-12-10T00:00:00Z',
-            status: 'PENDING',
-            priority: 'HIGH',
-            link: '/ideas/review',
-          },
-        ]
-      }
     } else if (coChamHoiDong) {
       const sessionsOpen = await layPhienDangCham()
       data = sessionsOpen.map((s) => viecChamHoiDong(s))
-    } else if (hasLanhDao) {
-      data = [
-        {
-          id: 'task1',
-          type: 'PHE_DUYET_DAT_HANG',
-          title: 'Phê duyệt đặt hàng ý tưởng chiến lược',
-          relatedModule: 'IDEA',
-          dueDate: '2025-12-08T00:00:00Z',
-          status: 'PENDING',
-          priority: 'HIGH',
-          link: '/ideas/approve',
-        },
-        {
-          id: 'task2',
-          type: 'XEM_XET_DE_XUAT',
-          title: 'Xem xét báo cáo tổng kết năm 2025',
-          relatedModule: 'PROJECT',
-          dueDate: '2025-12-20T00:00:00Z',
-          status: 'PENDING',
-          priority: 'HIGH',
-          link: '/reports/annual',
-        },
-      ]
     } else {
       // NCV, CNDT — task từ DB thật, không fallback mock
       const myProposals = await ProjectProposal.query()
@@ -418,7 +318,7 @@ export default class HomeController {
             | 'HIGH'
             | 'MEDIUM'
             | 'LOW',
-          link: `/projects/${p.id}`,
+          link: `/projects/register?id=${p.id}`,
         })),
         ...myIdeas.map((i) => ({
           id: `task-idea-${i.id}`,
@@ -428,7 +328,7 @@ export default class HomeController {
           relatedModule: 'IDEA' as const,
           status: 'PENDING' as const,
           priority: 'HIGH' as const,
-          link: `/ideas/${i.id}`,
+          link: '/ideas/my',
         })),
       ]
     }
@@ -479,28 +379,14 @@ export default class HomeController {
       .orderBy('updated_at', 'desc')
       .limit(20)
 
-    const data = list.map((p) => {
-      const startDate =
-        p.status === 'APPROVED'
-          ? new Date(p.year, 0, 1).toISOString()
-          : p.createdAt.toISO()
-      const endDate =
-        p.status === 'APPROVED'
-          ? new Date(p.year + Math.ceil(p.durationMonths / 12), 0, 0).toISOString()
-          : null
-      return {
-        id: String(p.id),
-        code: p.code,
-        title: p.title,
-        level: LEVEL_LABELS[p.level] ?? p.level,
-        status: PROPOSAL_STATUS_LABELS[p.status] ?? p.status,
-        role: 'CHU_NHIEM' as const,
-        startDate,
-        endDate,
-        // Không bịa % tiến độ — chưa có trường thật trên đề xuất
-        progress: undefined,
-      }
-    })
+    const data = list.map((p) => ({
+      id: String(p.id),
+      code: p.code,
+      title: p.title,
+      level: LEVEL_LABELS[p.level] ?? p.level,
+      status: PROPOSAL_STATUS_LABELS[p.status] ?? p.status,
+      role: 'CHU_NHIEM' as const,
+    }))
 
     return response.ok({ success: true, data })
   }
@@ -545,19 +431,25 @@ export default class HomeController {
       return response.forbidden({ success: false, message: 'Chỉ người có quyền sơ loại/duyệt được xem.' })
     }
 
-    const [ideasSubmittedRow, proposalsUnitRow, councilOpenRow, approvedRow, approvedCountRow] =
+    const [ideasSubmittedRow, proposalsUnitRow, councilOpenRow, trackingRow, acceptanceRow] =
       await Promise.all([
         Idea.query().where('status', 'SUBMITTED').count('*', 'total').first(),
         ProjectProposal.query().where('status', 'CHO_PKH').count('*', 'total').first(),
         CouncilSession.query().where('status', 'OPEN').count('*', 'total').first(),
-        ProjectProposal.query().where('status', 'APPROVED').limit(15),
-        ProjectProposal.query().where('status', 'APPROVED').count('*', 'total').first(),
+        nhiemVuDangChay()
+          .where('execution_status', 'DANG_THUC_HIEN')
+          .count('*', 'total')
+          .first(),
+        nhiemVuDangChay()
+          .whereNot('execution_status', 'DANG_THUC_HIEN')
+          .count('*', 'total')
+          .first(),
       ])
     const ideaReviewCount = getCount(ideasSubmittedRow)
     const council2aCount = getCount(proposalsUnitRow)
     const councilOpenCount = getCount(councilOpenRow)
-    const trackingCount = approvedRow.length
-    const acceptanceCount = 4
+    const trackingCount = getCount(trackingRow)
+    const acceptanceCount = getCount(acceptanceRow)
 
     const data = [
       {
@@ -589,16 +481,16 @@ export default class HomeController {
         title: 'Theo dõi GĐ3',
         description: 'Theo dõi tiến độ thực hiện',
         count: trackingCount,
-        status: 'finish',
-        link: '/projects/my',
+        status: trackingCount > 0 ? 'process' : 'wait',
+        link: '/projects/contracts',
       },
       {
         key: 'acceptance_gd4',
         title: 'Nghiệm thu GĐ4',
         description: 'Nghiệm thu và đánh giá',
         count: acceptanceCount,
-        status: 'wait',
-        link: '/projects/acceptance',
+        status: acceptanceCount > 0 ? 'process' : 'wait',
+        link: '/projects/nghiem-thu-thanh-ly',
       },
     ]
 
@@ -637,7 +529,8 @@ export default class HomeController {
 
   /**
    * GET /api/home/delayed-projects (PHONG_KH only)
-   * Đề tài chậm tiến độ - mock vì chưa có bảng tiến độ
+   * Nhiệm vụ đang thực hiện có kỳ báo cáo tiến độ đã qua hạn mà PKH chưa ghi nhận
+   * (cùng quy tắc QUA_HAN của ProjectProgressService.list). Mỗi nhiệm vụ một dòng, lấy kỳ trễ lâu nhất.
    */
   async delayedProjects({ auth, response }: HttpContext) {
     const user = auth.use('api').user!
@@ -646,22 +539,41 @@ export default class HomeController {
     if (!hasPerm) {
       return response.forbidden({ success: false, message: 'Chỉ người có quyền quản lý đề tài được xem.' })
     }
-    const list = await ProjectProposal.query()
-      .where('status', 'APPROVED')
-      .preload('projectProcessType')
-      .orderBy('updated_at', 'desc')
-      .limit(5)
-    const data = list.map((p) => ({
-      id: p.id,
-      code: p.code,
-      title: p.title,
-      level: nhanCapDeTai(p),
-      ownerName: p.ownerName,
-      expectedProgress: 70,
-      actualProgress: 35,
-      delayReason: 'Chưa có dữ liệu tiến độ',
-      link: `/projects/${p.id}`,
-    }))
+    const quaHan = await ProjectProgressPeriod.query()
+      .where('due_on', '<', today().toSQLDate()!)
+      .whereIn(
+        'project_outline_id',
+        ProjectOutline.query().where('execution_status', 'DANG_THUC_HIEN').select('id')
+      )
+      .whereNotIn(
+        'id',
+        ProjectProgressReport.query().where('status', 'BCTD_DONE').select('period_id')
+      )
+      .orderBy('due_on', 'asc')
+      .orderBy('id', 'asc')
+    const kyTre = new Map<number, ProjectProgressPeriod>()
+    for (const k of quaHan) {
+      if (!kyTre.has(k.projectOutlineId)) kyTre.set(k.projectOutlineId, k)
+    }
+    const outlines = await ProjectOutline.query()
+      .whereIn('id', [...kyTre.keys()])
+      .preload('projectProposal', (q) => q.preload('projectProcessType'))
+    const byId = new Map(outlines.map((o) => [o.id, o]))
+    const data = [...kyTre].map(([id, ky]) => {
+      const o = byId.get(id)!
+      return {
+        id,
+        code: o.code,
+        title: o.title,
+        level: o.projectProposal ? nhanCapDeTai(o.projectProposal) : '',
+        ownerName: o.ownerName,
+        periodTitle: ky.title,
+        endDate: ky.dueOn.toISODate(),
+        link: o.activeContractId
+          ? `/projects/contracts/${o.activeContractId}?tab=tiendo`
+          : `/projects/progress/${id}?tab=tiendo`,
+      }
+    })
     return response.ok({ success: true, data })
   }
 
