@@ -42,6 +42,24 @@ export default class ProjectOutlineDefensesController {
     return PermissionService.userHasPermission(userId, 'project.contract_publish')
   }
 
+  /**
+   * Trước khi chốt biên bản, phản biện/ủy viên chỉ xem điểm của mình (E2E-06 bước 5).
+   * Trả undefined khi được xem hết: PKH, BGH, quản trị, Thư ký và Chủ tịch của phiên.
+   */
+  private async phieuDuocXem(session: ProjectOutlineDefenseSession, userId: number) {
+    if (session.status === 'FINALIZED') return undefined
+    const cuaToi = (session.members || []).filter((m) => Number(m.userId) === Number(userId))
+    if (cuaToi.some((m) => ['THU_KY', 'CHU_TICH'].includes(m.roleInCouncil))) return undefined
+    if (
+      (await this.assertPkh(userId)) ||
+      (await this.assertBgh(userId)) ||
+      (await this.assertAdmin(userId))
+    ) {
+      return undefined
+    }
+    return cuaToi.map((m) => Number(m.id))
+  }
+
   /** Chặn NaN / chuỗi như "my-tasks" khi route cũ nuốt nhầm vào :id */
   private parseSessionId(raw: unknown): number | null {
     const id = Number(raw)
@@ -96,12 +114,15 @@ export default class ProjectOutlineDefensesController {
 
     const rows = await ProjectOutlineDefenseSession.query()
       .whereIn('status', statuses)
+      .preload('members')
       .orderBy('meeting_at', 'desc')
       .limit(200)
 
     const data = []
     for (const s of rows) {
-      data.push(await ProjectOutlineAppraisalService.serializeFull(s))
+      data.push(
+        await ProjectOutlineAppraisalService.serializeFull(s, await this.phieuDuocXem(s, user.id))
+      )
     }
     return response.ok({ success: true, data })
   }
@@ -122,7 +143,10 @@ export default class ProjectOutlineDefensesController {
     }
     return response.ok({
       success: true,
-      data: await ProjectOutlineAppraisalService.serializeFull(session),
+      data: await ProjectOutlineAppraisalService.serializeFull(
+        session,
+        await this.phieuDuocXem(session, user.id)
+      ),
     })
   }
 
@@ -473,7 +497,10 @@ export default class ProjectOutlineDefensesController {
       return response.forbidden({ success: false, message: 'Không có quyền.' })
     }
     try {
-      const data = await ProjectOutlineMinutesService.getMinutesContext(session)
+      const data = await ProjectOutlineMinutesService.getMinutesContext(
+        session,
+        await this.phieuDuocXem(session, user.id)
+      )
       let isThuKy = false
       try {
         await ProjectOutlineMinutesService.assertThuKy(session.id, user.id)

@@ -437,6 +437,8 @@ export default class ProjectOutlineRevisionService {
       ? await ProjectOutlineVersion.find(outline.revisionSubmittedVersionId)
       : null
 
+    // Thành viên HĐ và nhóm đề tài đọc được ngữ cảnh này: chưa chốt biên bản thì chưa trả điểm
+    const daChot = session?.status === 'FINALIZED'
     const pastDeadline = this.isPastDeadline(outline.revisionDeadline)
     const remind = this.needsReminder(outline.revisionDeadline)
     const yeuCau =
@@ -476,11 +478,12 @@ export default class ProjectOutlineRevisionService {
         ketLuanItem === 'HOAN_THIEN'
           ? 'THONG_QUA_DIEU_CHINH'
           : session?.conclusion ?? outline.defenseConclusion,
-      minutesFileUrl: session?.minutesFileUrl ?? null,
-      finalScore:
-        minutesItem?.averageScore != null
+      minutesFileUrl: daChot ? session.minutesFileUrl : null,
+      finalScore: !daChot
+        ? null
+        : minutesItem?.averageScore != null
           ? Number(minutesItem.averageScore)
-          : session?.finalScore == null
+          : session.finalScore == null
             ? null
             : Number(session.finalScore),
       baselineVersion: baseline ? await this.serializeVersion(baseline) : null,
