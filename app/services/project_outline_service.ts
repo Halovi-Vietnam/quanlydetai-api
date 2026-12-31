@@ -27,6 +27,7 @@ import ProjectProposalMember from '#models/project_proposal_member'
 import ScientificProfile from '#models/scientific_profile'
 import { resolveProposalMemberRole } from '#constants/proposal_member_role'
 import { mapProjectOutlineMemberToApi } from '#utils/project_outline_member_api'
+import { vnCalendarDay } from '#utils/vn_day'
 
 /** Chuẩn hóa số tiền nguồn kinh phí (≥ 0, làm tròn). */
 function normalizeFundingAmount(v: unknown): number {
@@ -634,9 +635,7 @@ export default class ProjectOutlineService {
   }
 
   static parseDate(v?: string | null): DateTime | null {
-    if (!v) return null
-    const d = DateTime.fromISO(v)
-    return d.isValid ? d : null
+    return v ? vnCalendarDay(v) : null
   }
 
   static calcCompletion(

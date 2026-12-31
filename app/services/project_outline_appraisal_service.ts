@@ -17,7 +17,7 @@ import { BM05A_CRITERIA } from '#constants/bm05a_criteria'
 import { chuanCauHinhQuyetDinh } from '#constants/quyet_dinh_template_variables'
 import { findContractTemplateFilePath } from '#utils/contract_template_storage'
 import { mergeDocxTemplate } from '#utils/docx_merge_helper'
-import { DATETIME_FORMAT } from '#constants/datetime_formats'
+import { vnDateTime } from '#utils/vn_day'
 
 type MemberInput = {
   userId?: number | null
@@ -215,7 +215,7 @@ export default class ProjectOutlineAppraisalService {
   }
 
   private static formatThoiGianHop(meetingAt: DateTime) {
-    return meetingAt.toFormat(DATETIME_FORMAT)
+    return vnDateTime(meetingAt)
   }
 
   /** Dữ liệu đổ vào mẫu Quyết định thành lập HĐ thẩm định. */
@@ -728,7 +728,7 @@ export default class ProjectOutlineAppraisalService {
       }
     }
 
-    const when = session.meetingAt.toFormat(DATETIME_FORMAT)
+    const when = vnDateTime(session.meetingAt)
     const tmLines = outlines.map((o) => `- ${o.code}: ${o.title}`).join('\n')
     const subject = `[KH&CN] Thư mời thẩm định thuyết minh — ${session.decisionCode || session.id}`
 
@@ -837,7 +837,7 @@ export default class ProjectOutlineAppraisalService {
       .where('status', 'DRAFT')
     if (!pending.length) throw new Error('Thành viên này đã nộp đủ BM.05a.')
 
-    const when = session.meetingAt.toFormat(DATETIME_FORMAT)
+    const when = vnDateTime(session.meetingAt)
     const firstPending = pending[0]
     const formLink = firstPending
       ? `/projects/defenses/bm05a/${firstPending.id}`

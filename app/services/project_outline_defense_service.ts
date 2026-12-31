@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon'
-import { endOfVnDay } from '#utils/vn_day'
+import { endOfVnDay, vnDateTime } from '#utils/vn_day'
 import ProjectOutline from '#models/project_outline'
 import ProjectOutlineMember from '#models/project_outline_member'
 import ProjectOutlineReviewAssignment from '#models/project_outline_review_assignment'
@@ -17,7 +17,6 @@ import EmailLogService from '#services/email_log_service'
 import ProjectOutlineService from '#services/project_outline_service'
 import { hasAtLeastBusinessDays } from '#utils/business_days'
 import { generateDefenseMinutesHtml } from '#utils/defense_minutes'
-import { DATETIME_FORMAT } from '#constants/datetime_formats'
 
 type MemberInput = {
   userId?: number | null
@@ -292,9 +291,7 @@ export default class ProjectOutlineDefenseService {
         .whereIn('user_id', userIds)
       if (existing.length) {
         throw new Error(
-          `"${existing[0].memberName}" trùng lịch bảo vệ khác (${s.meetingAt.toFormat(
-            DATETIME_FORMAT
-          )}).`
+          `"${existing[0].memberName}" trùng lịch bảo vệ khác (${vnDateTime(s.meetingAt)}).`
         )
       }
     }
@@ -486,7 +483,7 @@ export default class ProjectOutlineDefenseService {
     outline: ProjectOutline,
     members: ProjectOutlineDefenseMember[]
   ) {
-    const when = session.meetingAt.toFormat(DATETIME_FORMAT)
+    const when = vnDateTime(session.meetingAt)
     const subject = `[KH&CN] Thư mời bảo vệ thuyết minh ${outline.code}`
     const body = [
       `Kính mời tham dự buổi bảo vệ thuyết minh đề tài:`,

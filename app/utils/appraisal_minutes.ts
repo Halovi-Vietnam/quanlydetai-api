@@ -5,7 +5,7 @@ import type ProjectOutline from '#models/project_outline'
 import type ProjectOutlineDefenseSession from '#models/project_outline_defense_session'
 import type ProjectOutlineDefenseMember from '#models/project_outline_defense_member'
 import type ProjectOutlineDefenseMinutesItem from '#models/project_outline_defense_minutes_item'
-import { DATETIME_FORMAT } from '#constants/datetime_formats'
+import { vnDateTime } from '#utils/vn_day'
 
 const ROLE_LABEL: Record<string, string> = {
   CHU_TICH: 'Chủ tịch / Chủ trì',
@@ -53,7 +53,7 @@ export async function generateAppraisalMinutesHtml(
   members: ProjectOutlineDefenseMember[],
   blocks: ScoreBlock[]
 ): Promise<{ html: string; relativeUrl: string }> {
-  const when = session.meetingAt?.toFormat(DATETIME_FORMAT) || '—'
+  const when = (session.meetingAt && vnDateTime(session.meetingAt)) || '—'
   const chuTri = members.find((m) => m.roleInCouncil === 'CHU_TICH')
   const thuKy = members.find((m) => m.roleInCouncil === 'THU_KY')
   const present = members.filter((m) => m.attendance === 'PRESENT')
