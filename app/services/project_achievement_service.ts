@@ -14,7 +14,7 @@ type BoLoc = {
 export default class ProjectAchievementService {
   static async list(actorId: number, filter: BoLoc) {
     const xemTatCa =
-      (await hasPerm(actorId, 'project.view')) || (await hasPerm(actorId, 'project.review'))
+      (await hasPerm(actorId, 'project.outline_approve')) || (await hasPerm(actorId, 'project.review'))
     const userId = xemTatCa ? filter.userId || null : actorId
     const year = filter.year && Number.isFinite(filter.year) ? Number(filter.year) : null
     const departmentId =

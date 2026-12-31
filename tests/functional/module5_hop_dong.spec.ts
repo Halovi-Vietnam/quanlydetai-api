@@ -169,6 +169,21 @@ test.group('Module 5 — hợp đồng, tạm ứng', (group) => {
     assert.notInclude(codes, 'project.contract_manage')
   })
 
+  test('seeder gỡ quyền của các phòng và BGH khỏi Nhân viên, Trưởng đơn vị', async ({ assert }) => {
+    const thua = [
+      ...['project.budget_confirm', 'project.contract_publish', 'project.procurement_handle'],
+      'project.outline_approve',
+    ]
+    const nhanVien = await taoUser([...thua, 'project.view'], 'DEPARTMENT_STAFF')
+    const truong = await taoUser([...thua, 'project.view'], 'DEPARTMENT_HEAD')
+    await new Module5RoleSeeder(db.connection()).run()
+    for (const { user } of [nhanVien, truong]) {
+      const codes = await PermissionService.getUserPermissions(user.id)
+      for (const code of thua) assert.notInclude(codes, code)
+      assert.include(codes, 'project.view')
+    }
+  })
+
   test('M5-PQ-03, M5-PQ-04, M5-AM-11: seeder trả quyền về đúng phòng', async ({ assert }) => {
     const pkh = await taoUser(
       ['project.review', 'project.outline_approve', 'project.budget_confirm'],

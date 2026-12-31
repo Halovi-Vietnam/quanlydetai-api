@@ -33,6 +33,11 @@ export default class ProjectOutlineDefensesController {
     return ProjectOutlineFinalApprovalService.canBgh(userId)
   }
 
+  /** Quản trị hệ thống: xem phiên và mở khóa biên bản khi có lỗi */
+  private async assertAdmin(userId: number) {
+    return PermissionService.userHasPermission(userId, 'system_config.update')
+  }
+
   private async assertTchc(userId: number) {
     return PermissionService.userHasPermission(userId, 'project.contract_publish')
   }
@@ -73,7 +78,8 @@ export default class ProjectOutlineDefensesController {
     const isPkh = await this.assertPkh(user.id)
     const isBgh = await this.assertBgh(user.id)
     const isTchc = await this.assertTchc(user.id)
-    if (!isPkh && !isBgh && !isTchc) {
+    const isAdmin = await this.assertAdmin(user.id)
+    if (!isPkh && !isBgh && !isTchc && !isAdmin) {
       return response.forbidden({ success: false, message: 'Không có quyền.' })
     }
 
@@ -85,8 +91,8 @@ export default class ProjectOutlineDefensesController {
       'CONFIRMED',
       'FINALIZED',
     ]
-    if (!isPkh && isBgh) statuses = ['PENDING_BGH', 'BGH_SIGNED', 'PUBLISHED', 'FINALIZED']
-    if (!isPkh && !isBgh && isTchc) statuses = ['BGH_SIGNED', 'PUBLISHED', 'FINALIZED']
+    if (!isPkh && !isAdmin && isBgh) statuses = ['PENDING_BGH', 'BGH_SIGNED', 'PUBLISHED', 'FINALIZED']
+    if (!isPkh && !isAdmin && !isBgh && isTchc) statuses = ['BGH_SIGNED', 'PUBLISHED', 'FINALIZED']
 
     const rows = await ProjectOutlineDefenseSession.query()
       .whereIn('status', statuses)
@@ -111,7 +117,7 @@ export default class ProjectOutlineDefensesController {
     const isBgh = await this.assertBgh(user.id)
     const isTchc = await this.assertTchc(user.id)
     const isMember = (session.members || []).some((m) => Number(m.userId) === Number(user.id))
-    if (!isPkh && !isBgh && !isTchc && !isMember) {
+    if (!isPkh && !isBgh && !isTchc && !isMember && !(await this.assertAdmin(user.id))) {
       return response.forbidden({ success: false, message: 'Không có quyền xem.' })
     }
     return response.ok({
@@ -462,7 +468,8 @@ export default class ProjectOutlineDefensesController {
     }
     const isPkh = await this.assertPkh(user.id)
     const isMember = (session.members || []).some((m) => Number(m.userId) === Number(user.id))
-    if (!isPkh && !isMember) {
+    const chiXem = (await this.assertBgh(user.id)) || (await this.assertAdmin(user.id))
+    if (!isPkh && !isMember && !chiXem) {
       return response.forbidden({ success: false, message: 'Không có quyền.' })
     }
     try {
@@ -521,10 +528,10 @@ export default class ProjectOutlineDefensesController {
     } catch {
       isThuKy = false
     }
-    if (!isPkh && !isThuKy) {
+    if (!isPkh && !isThuKy && !(await this.assertAdmin(user.id))) {
       return response.forbidden({
         success: false,
-        message: 'Chỉ PKH hoặc Thư ký hội đồng được mở khóa biên bản.',
+        message: 'Chỉ PKH, Thư ký hội đồng hoặc quản trị hệ thống được mở khóa biên bản.',
       })
     }
     const reason = String(request.input('reason') || '').trim() || null

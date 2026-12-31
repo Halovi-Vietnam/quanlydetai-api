@@ -45,6 +45,7 @@ router.use([
  */
 export const middleware = router.named({
   auth: () => import('#middleware/auth_middleware'),
+  fileAuth: () => import('#middleware/file_auth_middleware'),
   role: () => import('#middleware/role_middleware'),
   permission: () => import('#middleware/permission_middleware'),
   personalWorkspace: () => import('#middleware/personal_workspace_middleware'),

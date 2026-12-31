@@ -10,10 +10,9 @@ import {
   approvedAmount,
   assertPerm,
   budgetSnapshot,
-  hasPerm,
-  isCnnv,
   loadOutline,
   money,
+  duocXemNhiemVu,
 } from '#services/module56_common'
 
 /**
@@ -23,12 +22,15 @@ export default class ProjectBudgetService {
   static async snapshotFor(outlineId: number, userId: number) {
     const outline = await loadOutline(outlineId)
     if (
-      !(await isCnnv(userId, outline)) &&
-      !(await hasPerm(userId, 'project.contract_manage')) &&
-      !(await hasPerm(userId, 'project.view')) &&
-      !(await hasPerm(userId, 'project.budget_confirm')) &&
-      !(await hasPerm(userId, 'finance.view')) &&
-      !(await hasPerm(userId, 'finance.approve'))
+      !(await duocXemNhiemVu(userId, outline, [
+        'project.contract_manage',
+        'project.outline_approve',
+        'project.contract_publish',
+        'project.budget_confirm',
+        'project.procurement_handle',
+        'finance.view',
+        'finance.approve',
+      ]))
     ) {
       throw new Error('FORBIDDEN')
     }

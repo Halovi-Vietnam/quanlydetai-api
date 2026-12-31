@@ -9,8 +9,7 @@ export default class AdminSchoolOrgProfilesController {
   private async canView(userId: number) {
     return (
       (await PermissionService.userHasPermission(userId, 'org_profile.view')) ||
-      (await PermissionService.userHasPermission(userId, 'org_profile.update')) ||
-      (await PermissionService.userHasPermission(userId, 'contract_template.view'))
+      (await PermissionService.userHasPermission(userId, 'org_profile.update'))
     )
   }
 

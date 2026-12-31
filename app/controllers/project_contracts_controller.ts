@@ -22,12 +22,13 @@ export default class ProjectContractsController {
     )
   }
 
-  /** Xem danh sách HĐ toàn trường — PKH / BGH / KH-TC */
+  /** Xem danh sách HĐ toàn trường — PKH / BGH / TC-HC / KH-TC */
   private async canViewOffice(userId: number) {
     return (
       (await this.canManage(userId)) ||
       (await PermissionService.userHasPermission(userId, 'project.outline_approve')) ||
       (await PermissionService.userHasPermission(userId, 'project.approve')) ||
+      (await PermissionService.userHasPermission(userId, 'project.contract_publish')) ||
       (await PermissionService.userHasPermission(userId, 'project.budget_confirm')) ||
       (await PermissionService.userHasPermission(userId, 'finance.view')) ||
       (await PermissionService.userHasPermission(userId, 'finance.approve'))

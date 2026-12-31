@@ -1,5 +1,6 @@
 import { DateTime } from 'luxon'
 import ProjectOutline from '#models/project_outline'
+import User from '#models/user'
 import type { ExecutionStatus } from '#constants/module56'
 import { BUDGET_LINE_CODES, budgetLineLabel } from '#constants/module56'
 import ProjectBudgetLine from '#models/project_budget_line'
@@ -132,6 +133,19 @@ export async function isOutlineParticipant(userId: number, outline: ProjectOutli
   if (await isCnnv(userId, outline)) return true
   const ids = await taskUserIds(outline)
   return ids.has(Number(userId))
+}
+
+/** Xem hồ sơ thực hiện: chủ nhiệm, thành viên, hoặc bộ phận có một trong các quyền nghiệp vụ */
+export async function duocXemNhiemVu(userId: number, outline: ProjectOutline, codes: string[]) {
+  for (const code of codes) if (await hasPerm(userId, code)) return true
+  return isOutlineParticipant(userId, outline)
+}
+
+/** Trưởng đơn vị xem nhiệm vụ của người cùng đơn vị */
+export async function laTruongDonViCua(userId: number, outline: ProjectOutline) {
+  if (!(await hasPerm(userId, 'project.assign_reviewer'))) return false
+  const [toi, chu] = await Promise.all([User.find(userId), User.find(outline.ownerId)])
+  return !!toi?.departmentId && Number(toi.departmentId) === Number(chu?.departmentId)
 }
 
 /** Id thuyết minh mà user là chủ nhiệm hoặc thành viên */

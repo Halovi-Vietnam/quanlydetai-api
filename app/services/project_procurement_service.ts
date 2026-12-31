@@ -27,6 +27,7 @@ import {
   pendingBudgetHoldByLine,
   remainingCumulative,
   writeLedger,
+  duocXemNhiemVu,
 } from '#services/module56_common'
 
 const KINDS = ['VAT_TU', 'DUNG_CU', 'THIET_BI', 'THUE_NGOAI']
@@ -479,12 +480,13 @@ export default class ProjectProcurementService {
   }
 
   private static async assertSee(userId: number, outline: Awaited<ReturnType<typeof loadOutline>>) {
-    if (await isCnnv(userId, outline)) return
     if (
-      (await hasPerm(userId, 'project.contract_manage')) ||
-      (await hasPerm(userId, 'project.procurement_handle')) ||
-      (await hasPerm(userId, 'project.budget_confirm')) ||
-      (await hasPerm(userId, 'project.view'))
+      await duocXemNhiemVu(userId, outline, [
+        'project.contract_manage',
+        'project.outline_approve',
+        'project.procurement_handle',
+        'project.budget_confirm',
+      ])
     ) {
       return
     }

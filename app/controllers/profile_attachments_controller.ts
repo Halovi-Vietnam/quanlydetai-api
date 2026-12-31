@@ -55,10 +55,15 @@ export default class ProfileAttachmentsController {
   }
 
   async store({ auth, request, response }: HttpContext) {
-    const profile = await this.getMyProfile(auth.use('api').user!.id)
-    if (!profile) return response.notFound({ success: false, message: 'Chưa có hồ sơ.' })
-
+    const userId = auth.use('api').user!.id
+    const profile = await this.getMyProfile(userId)
     const file = request.file('file')
+    // /api/uploads dùng chung cho mọi phân hệ: phòng ban không có hồ sơ khoa học vẫn tải được chứng từ
+    const taiChung = request.url() === '/api/uploads' && !!file
+    if (!profile && !taiChung) {
+      return response.notFound({ success: false, message: 'Chưa có hồ sơ.' })
+    }
+
     let url: string
 
     if (file) {
@@ -101,7 +106,7 @@ export default class ProfileAttachmentsController {
       const resolvedRootDir = await resolveWritableUploadRoot()
       const dir = attachmentDirPath(resolvedRootDir)
       await fs.mkdir(dir, { recursive: true })
-      const filename = `${profile.id}-${randomUUID()}${ext}`
+      const filename = `${profile ? profile.id : `u${userId}`}-${randomUUID()}${ext}`
       const filepath = path.join(dir, filename)
       await file.move(path.dirname(filepath), { name: filename })
       if (!file.hasErrors) {
@@ -112,6 +117,12 @@ export default class ProfileAttachmentsController {
 
       const type = payload.type ?? 'OTHER'
       const name = (payload.name ?? file.clientName).trim()
+      if (!profile) {
+        return response.created({
+          success: true,
+          data: { id: null, type, name, url, uploadedAt: DateTime.now().toISO() },
+        })
+      }
       const att = await ProfileAttachment.create({
         profileId: profile.id,
         type,
@@ -133,7 +144,7 @@ export default class ProfileAttachmentsController {
       return response.badRequest({ success: false, message: 'Khi không gửi file, cần gửi url.' })
     }
     const att = await ProfileAttachment.create({
-      profileId: profile.id,
+      profileId: profile!.id,
       type: type as 'CV_PDF' | 'DEGREE' | 'CERTIFICATE' | 'OTHER',
       name,
       url: urlBody,

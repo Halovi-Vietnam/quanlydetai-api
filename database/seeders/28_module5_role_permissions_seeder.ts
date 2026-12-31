@@ -26,12 +26,20 @@ const QUYEN_THEO_PHONG: Array<{ roles: string[]; codes: string[] }> = [
   { roles: ['CSVC'], codes: ['project.procurement_handle'] },
   // Chủ nhiệm không giữ quyền nào ở trên, nếu còn thì tự duyệt được phiếu của mình
   { roles: ['GV'], codes: [] },
+  // Seeder 18, 20 gán tạm quyền các phòng cho Nhân viên đơn vị; Trưởng đơn vị không phê duyệt thay BGH
+  { roles: ['DEPARTMENT_STAFF', 'DEPARTMENT_HEAD'], codes: [] },
 ]
 
 const TAT_CA_QUYEN = QUYEN_THEO_PHONG.flatMap((p) => p.codes)
 
-/** Module 2: BGH phê duyệt đặt hàng ý tưởng. Module 3: BGH duyệt đề xuất. */
-const QUYEN_BGH = ['idea.view', 'idea.approve', 'project.view', 'project.approve']
+/** Module 2: BGH phê duyệt đặt hàng ý tưởng. Module 3: BGH xem đề xuất. Trang chủ: dashboard điều hành. */
+const QUYEN_BGH = [
+  'idea.view',
+  'idea.approve',
+  'project.view',
+  'project.approve',
+  'dashboard.view_all',
+]
 const BO_QUA = ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'ADMIN']
 
 /** Module 4: Hội đồng còn giữ quyền tổ chức của PKH thì xem được phiếu của phản biện khác */
@@ -79,8 +87,8 @@ export default class extends BaseSeeder {
         )
       }
 
-      // PermissionService.laBghDuyetDeXuat nhận BGH theo project.approve, nên vai trò khác còn giữ
-      // (ví dụ GV) sẽ duyệt được đề xuất thay BGH
+      // PermissionService.laBghXemDeXuat nhận BGH theo project.approve, nên vai trò khác còn giữ
+      // (ví dụ GV) sẽ xem được đề xuất toàn trường như BGH
       await this.thuHoi(
         trx,
         Role.query({ client: trx }).whereNotIn('code', [...BO_QUA, bgh.code]),

@@ -4,6 +4,7 @@ import ScientificProfile from '#models/scientific_profile'
 import KpiResult from '#models/kpi_result'
 import KpiEngineService from '#services/kpi_engine_service'
 import PermissionService from '#services/permission_service'
+import ViewScopeService from '#services/view_scope_service'
 import NckhDataReportColumnConfigService from '#services/nckh_data_report_column_config_service'
 import NckhDataReportService from '#services/nckh_data_report_service'
 import * as XLSX from 'xlsx'
@@ -203,7 +204,7 @@ export default class KpisController {
    * GET /api/kpis/publications/:id/breakdown
    * Query: profile_id (optional) — profile cần tính giờ. Mặc định = publication.profileId.
    */
-  async publicationsBreakdown({ params, request, response }: HttpContext) {
+  async publicationsBreakdown({ auth, params, request, response }: HttpContext) {
     const pubId = toFinitePositiveInt(params.id)
     if (pubId == null) {
       return response.badRequest({ success: false, message: 'id không hợp lệ.' })
@@ -219,6 +220,16 @@ export default class KpisController {
     }
 
     const ownerPubProfileId = toFinitePositiveInt(publication.profileId)
+
+    const user = auth.use('api').user!
+    const duocXem = await ViewScopeService.nguoiXemDuocHoSo(user)
+    if (duocXem && !(await PermissionService.userHasPermission(user.id, 'publication.view'))) {
+      const chu = ownerPubProfileId ? await ScientificProfile.find(ownerPubProfileId) : null
+      const lienQuan = [chu, ...publication.publicationAuthors.map((a) => a.profile)]
+      if (!lienQuan.some((p) => p && duocXem.includes(Number(p.userId)))) {
+        return response.forbidden({ success: false, message: 'Bạn không có quyền xem công bố này.' })
+      }
+    }
 
     const profileIdParam = request.input('profile_id', '') as string
     const fromQuery =
@@ -391,12 +402,11 @@ export default class KpisController {
    */
   async recalculate({ request, response, auth }: HttpContext) {
     const user = auth.use('api').user!
-    const hasPerm = await PermissionService.userHasPermission(user.id, 'profile.verify') ||
-      await PermissionService.userHasPermission(user.id, 'profile.view_all')
+    const hasPerm = await PermissionService.userHasPermission(user.id, 'publication.approve')
     if (!hasPerm) {
       return response.forbidden({
         success: false,
-        message: 'Chỉ người có quyền quản lý hồ sơ được gọi recalculate.',
+        message: 'Chỉ người có quyền duyệt kết quả NCKH được tính lại KPI.',
       })
     }
 

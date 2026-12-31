@@ -1,4 +1,5 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { xoaCookieFile } from '#middleware/file_auth_middleware'
 import User from '#models/user'
 import AuthProfileService from '#services/auth_profile_service'
 import BasicRoleService from '#services/basic_role_service'
@@ -128,8 +129,10 @@ export default class AuthController {
    * POST /api/auth/logout
    * Thu hồi token hiện tại (đăng xuất).
    */
-  async logout({ auth, response }: HttpContext) {
+  async logout(ctx: HttpContext) {
+    const { auth, response } = ctx
     await auth.use('api').invalidateToken()
+    xoaCookieFile(ctx)
     return response.ok({
       success: true,
       message: 'Đăng xuất thành công',

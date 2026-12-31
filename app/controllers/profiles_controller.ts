@@ -9,6 +9,7 @@ import ProfileVerifyLog from '#models/profile_verify_log'
 import NotificationService from '#services/notification_service'
 import { verifyProfileValidator } from '#validators/scientific_profile_validator'
 import ProfileController from '#controllers/profile_controller'
+import ViewScopeService from '#services/view_scope_service'
 import PublicationAccessService from '#services/publication_access_service'
 import { mapPublicationAuthorToApi } from '#utils/publication_author_api'
 import { parseStaffPositionIds } from '#utils/staff_position_ids'
@@ -26,7 +27,7 @@ export default class ProfilesController {
    *        sortBy (updatedAt|fullName|positionTitle|faculty|degree), order (asc|desc),
    *        page, perPage
    */
-  async index({ request, response }: HttpContext) {
+  async index({ auth, request, response }: HttpContext) {
     const page = request.input('page', 1)
     const perPage = Math.min(request.input('perPage', 10), 100)
     const keyword = request.input('keyword', '')
@@ -43,6 +44,8 @@ export default class ProfilesController {
     const q = ScientificProfile.query().preload('user', (u) =>
       u.select('id', 'email', 'full_name', 'unit')
     )
+    const duocXem = await ViewScopeService.nguoiXemDuocHoSo(auth.use('api').user!)
+    if (duocXem) q.whereIn('scientific_profiles.user_id', duocXem)
 
     if (keyword) {
       q.where((b) => {

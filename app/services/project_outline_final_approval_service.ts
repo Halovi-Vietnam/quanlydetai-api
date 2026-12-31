@@ -23,10 +23,7 @@ export default class ProjectOutlineFinalApprovalService {
   }
 
   static async canHc(userId: number) {
-    return (
-      (await PermissionService.userHasPermission(userId, 'project.contract_publish')) ||
-      (await PermissionService.userHasPermission(userId, 'project.liquidation'))
-    )
+    return PermissionService.userHasPermission(userId, 'project.contract_publish')
   }
 
   static async canView(userId: number) {

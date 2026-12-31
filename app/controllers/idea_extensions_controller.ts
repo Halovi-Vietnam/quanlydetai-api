@@ -134,10 +134,8 @@ export default class IdeaExtensionsController {
    */
   async inviteOutline({ auth, params, response }: HttpContext) {
     const user = auth.use('api').user!
-    const allowed =
-      (await IdeaPermissionService.canCreateProjectFromIdea(user)) ||
-      (await IdeaPermissionService.canReceiveIdea(user)) ||
-      user.role === 'ADMIN'
+    // Phòng KH mời; BGH chỉ xem nên không nhận idea.approve ở đây
+    const allowed = await IdeaPermissionService.canReceiveIdea(user)
     if (!allowed) {
       return response.forbidden({
         success: false,
@@ -207,10 +205,8 @@ export default class IdeaExtensionsController {
    */
   async kanbanStatus({ auth, params, request, response }: HttpContext) {
     const user = auth.use('api').user!
-    const allowed =
-      user.role === 'ADMIN' ||
-      (await IdeaPermissionService.canReceiveIdea(user)) ||
-      (await IdeaPermissionService.canApproveOrder(user))
+    const duocDuyet = await IdeaPermissionService.canApproveOrder(user)
+    const allowed = duocDuyet || (await IdeaPermissionService.canReceiveIdea(user))
     if (!allowed) {
       return response.forbidden({
         success: false,
@@ -228,6 +224,12 @@ export default class IdeaExtensionsController {
 
     if (!VALID_KANBAN_STATUSES.includes(targetStatus)) {
       return response.badRequest({ success: false, message: 'Trạng thái không hợp lệ.' })
+    }
+    if (targetStatus === 'APPROVED_FOR_ORDER' && !duocDuyet) {
+      return response.forbidden({
+        success: false,
+        message: 'Chỉ Ban Giám hiệu được phê duyệt đặt hàng.',
+      })
     }
     if (targetStatus === 'REJECTED' && !reason) {
       return response.unprocessableEntity({

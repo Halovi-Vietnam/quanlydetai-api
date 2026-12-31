@@ -29,6 +29,8 @@ import {
   iso,
   loadOutline,
   money,
+  duocXemNhiemVu,
+  laTruongDonViCua,
 } from '#services/module56_common'
 
 const EDITABLE: DcStatus[] = ['DC_DRAFT', 'DC_BS']
@@ -64,7 +66,10 @@ export default class ProjectAdjustmentService {
 
   static async list(outlineId: number, userId: number) {
     const outline = await loadOutline(outlineId)
-    if (!(await isCnnv(userId, outline)) && !(await hasPerm(userId, 'project.view')) && !(await hasPerm(userId, 'project.contract_manage')) && !(await hasPerm(userId, 'project.outline_approve'))) {
+    if (
+      !(await duocXemNhiemVu(userId, outline, ['project.contract_manage', 'project.outline_approve'])) &&
+      !(await laTruongDonViCua(userId, outline))
+    ) {
       throw new Error('FORBIDDEN')
     }
     const rows = await ProjectAdjustment.query().where('project_outline_id', outlineId).orderBy('id', 'desc')
@@ -75,10 +80,8 @@ export default class ProjectAdjustmentService {
   static async context(outlineId: number, userId: number) {
     const outline = await loadOutline(outlineId)
     if (
-      !(await isCnnv(userId, outline)) &&
-      !(await hasPerm(userId, 'project.view')) &&
-      !(await hasPerm(userId, 'project.contract_manage')) &&
-      !(await hasPerm(userId, 'project.outline_approve'))
+      !(await duocXemNhiemVu(userId, outline, ['project.contract_manage', 'project.outline_approve'])) &&
+      !(await laTruongDonViCua(userId, outline))
     ) {
       throw new Error('FORBIDDEN')
     }
@@ -143,8 +146,7 @@ export default class ProjectAdjustmentService {
     const outline = await loadOutline(outlineId)
     if (
       !(await isCnnv(userId, outline)) &&
-      !(await hasPerm(userId, 'project.contract_manage')) &&
-      !(await hasPerm(userId, 'project.view'))
+      !(await hasPerm(userId, 'project.contract_manage'))
     ) {
       throw new Error('FORBIDDEN')
     }
@@ -678,10 +680,8 @@ export default class ProjectAdjustmentService {
     if (!row) throw new Error('NOT_FOUND')
     const outline = await loadOutline(row.projectOutlineId)
     if (
-      !(await isCnnv(userId, outline)) &&
-      !(await hasPerm(userId, 'project.view')) &&
-      !(await hasPerm(userId, 'project.contract_manage')) &&
-      !(await hasPerm(userId, 'project.outline_approve'))
+      !(await duocXemNhiemVu(userId, outline, ['project.contract_manage', 'project.outline_approve'])) &&
+      !(await laTruongDonViCua(userId, outline))
     ) {
       throw new Error('FORBIDDEN')
     }

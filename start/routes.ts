@@ -9,6 +9,7 @@
 
 import router from '@adonisjs/core/services/router'
 import { middleware } from '#start/kernel'
+import ViewScopeService from '#services/view_scope_service'
 import AuthController from '#controllers/auth_controller'
 import UsersController from '#controllers/users_controller'
 import AdminController from '#controllers/admin_controller'
@@ -80,7 +81,7 @@ import { findGeneratedContractFilePath } from '#utils/docx_merge_helper'
 router.post('/api/auth/login', [AuthController, 'login'])
 router.post('/api/auth/register', [AuthController, 'register'])
 
-// --- Public: phục vụ file đính kèm hồ sơ theo /storage/profile-attachments/:filename
+// --- Cần đăng nhập: phục vụ file đính kèm hồ sơ theo /storage/profile-attachments/:filename
 router.get('/storage/profile-attachments/:filename', async ({ params, response }) => {
   const filename = String(params.filename || '')
   if (!filename || filename !== path.basename(filename)) {
@@ -98,9 +99,9 @@ router.get('/storage/profile-attachments/:filename', async ({ params, response }
   } catch {
     return response.notFound({ success: false, message: 'Không tìm thấy file.' })
   }
-})
+}).use(middleware.fileAuth())
 
-// --- Public: mẫu DOCX admin (hợp đồng / thanh lý / …) theo file_url
+// --- Cần đăng nhập: mẫu DOCX admin (hợp đồng / thanh lý / …) theo file_url
 router.get('/storage/contract-templates/:filename', async ({ params, response }) => {
   const filename = String(params.filename || '')
   if (!filename || filename !== path.basename(filename)) {
@@ -122,9 +123,9 @@ router.get('/storage/contract-templates/:filename', async ({ params, response })
   } catch {
     return response.notFound({ success: false, message: 'Không tìm thấy file.' })
   }
-})
+}).use(middleware.fileAuth())
 
-// --- Public: file DOCX sinh từ mẫu (QĐ thành lập HĐ, hợp đồng, …)
+// --- Cần đăng nhập: file DOCX sinh từ mẫu (QĐ thành lập HĐ, hợp đồng, …)
 router.get('/storage/project-contracts/:filename', async ({ params, response }) => {
   const filename = String(params.filename || '')
   if (!filename || filename !== path.basename(filename)) {
@@ -147,9 +148,9 @@ router.get('/storage/project-contracts/:filename', async ({ params, response }) 
   } catch {
     return response.notFound({ success: false, message: 'Không tìm thấy file.' })
   }
-})
+}).use(middleware.fileAuth())
 
-// --- Public: biên bản phiên xét chọn (HTML UTF-8)
+// --- Cần đăng nhập: biên bản phiên xét chọn (HTML UTF-8)
 router.get('/uploads/selection-minutes/:filename', async ({ params, response }) => {
   const filename = String(params.filename || '')
   if (!filename || filename !== path.basename(filename) || !filename.endsWith('.html')) {
@@ -164,9 +165,9 @@ router.get('/uploads/selection-minutes/:filename', async ({ params, response }) 
   } catch {
     return response.notFound({ success: false, message: 'Không tìm thấy biên bản.' })
   }
-})
+}).use(middleware.fileAuth())
 
-// --- Public: biên bản thẩm định thuyết minh BM.05b (HTML UTF-8)
+// --- Cần đăng nhập: biên bản thẩm định thuyết minh BM.05b (HTML UTF-8)
 router.get('/uploads/defense-minutes/:filename', async ({ params, response }) => {
   const filename = String(params.filename || '')
   if (!filename || filename !== path.basename(filename) || !filename.endsWith('.html')) {
@@ -181,7 +182,7 @@ router.get('/uploads/defense-minutes/:filename', async ({ params, response }) =>
   } catch {
     return response.notFound({ success: false, message: 'Không tìm thấy biên bản thẩm định.' })
   }
-})
+}).use(middleware.fileAuth())
 
 // --- Auth (cần Bearer token)
 router
@@ -333,7 +334,7 @@ router
     router.post('/restore', [AdminBackupsController, 'restore'])
   })
   .prefix('/api/admin/backups')
-  .use([middleware.auth(), middleware.permission('*')])
+  .use([middleware.auth(), middleware.permission('system_config.update')])
 
 // --- Catalog quốc gia (đọc)
 router
@@ -811,29 +812,31 @@ router.post('/api/uploads', [ProfileAttachmentsController, 'store']).middleware(
 router
   .group(() => {
     router.get('/', [ProfilesController, 'index'])
-    router.get('/:id/publications/:pubId/authors', [ProfilesController, 'profilePublicationAuthors'])
-    router.get('/:id/publications', [ProfilesController, 'profilePublications'])
-    router.get('/:id', [ProfilesController, 'show'])
+    router.get('/:id/publications/:pubId/authors', [ProfilesController, 'profilePublicationAuthors']).use(ViewScopeService.chan('xemDuocHoSo'))
+    router.get('/:id/publications', [ProfilesController, 'profilePublications']).use(ViewScopeService.chan('xemDuocHoSo'))
+    router.get('/:id', [ProfilesController, 'show']).use(ViewScopeService.chan('xemDuocHoSo'))
     router.post('/:id/verify', [ProfilesController, 'verify']).use(middleware.permission('profile.verify'))
     router
       .post('/:id/request-more-info', [ProfilesController, 'requestMoreInfo'])
       .use(middleware.permission('profile.verify'))
-    router.get('/:id/verify-logs', [ProfilesController, 'verifyLogs'])
+    router.get('/:id/verify-logs', [ProfilesController, 'verifyLogs']).use(ViewScopeService.chan('xemDuocHoSo'))
   })
   .prefix('/api/profiles')
-  .middleware([middleware.auth(), middleware.permission('profile.view_all,profile.verify')])
+  .middleware([middleware.auth(), middleware.permission('profile.view_all,profile.verify,profile.view_department,council.score')])
 
 // --- Ngân hàng ý tưởng (Ideas)
 router
   .group(() => {
-    router.get('/', [IdeasController, 'index'])
+    router.get('/', [IdeasController, 'index']).use(middleware.permission('idea.view'))
     router.get('/my', [IdeasController, 'myIndex']).middleware([middleware.personalWorkspace()])
-    router.get('/export-order-excel', [IdeaExtensionsController, 'exportOrderExcel'])
-    router.get('/:id', [IdeasController, 'show'])
-    router.post('/', [IdeasController, 'store']).middleware([middleware.personalWorkspace()])
-    router.put('/:id', [IdeasController, 'update'])
-    router.delete('/:id', [IdeasController, 'destroy'])
-    router.post('/:id/submit', [IdeasController, 'submit'])
+    router.get('/export-order-excel', [IdeaExtensionsController, 'exportOrderExcel']).use(middleware.permission('idea.review,idea.approve'))
+    router.get('/:id', [IdeasController, 'show']).use(middleware.permission('idea.view,council.score'))
+    router
+      .post('/', [IdeasController, 'store'])
+      .middleware([middleware.personalWorkspace(), middleware.permission('idea.create')])
+    router.put('/:id', [IdeasController, 'update']).use(middleware.permission('idea.update'))
+    router.delete('/:id', [IdeasController, 'destroy']).use(middleware.permission('idea.delete'))
+    router.post('/:id/submit', [IdeasController, 'submit']).use(middleware.permission('idea.submit'))
     router.post('/:id/receive', [IdeasController, 'receive'])
     router.post('/:id/approve-internal', [IdeasController, 'approveInternal'])
     router.post('/:id/propose-order', [IdeasController, 'proposeOrder'])
@@ -842,10 +845,10 @@ router
     router.post('/:id/create-project', [IdeasController, 'createProject'])
     router.post('/:id/invite-outline', [IdeaExtensionsController, 'inviteOutline'])
     router.patch('/:id/kanban-status', [IdeaExtensionsController, 'kanbanStatus'])
-    router.get('/:id/comments', [IdeaExtensionsController, 'listComments'])
-    router.post('/:id/comments', [IdeaExtensionsController, 'createComment'])
+    router.get('/:id/comments', [IdeaExtensionsController, 'listComments']).use(middleware.permission('idea.view,council.score'))
+    router.post('/:id/comments', [IdeaExtensionsController, 'createComment']).use(middleware.permission('idea.view,council.score'))
     router.delete('/:id/comments/:commentId', [IdeaExtensionsController, 'deleteComment'])
-    router.put('/:id/council-result', [IdeasController, 'councilResult'])
+    router.put('/:id/council-result', [IdeasController, 'councilResult']).use(middleware.permission('council.create,council.update'))
   })
   .prefix('/api/ideas')
   .middleware([middleware.auth()])
@@ -855,17 +858,17 @@ router
   .group(() => {
     router.get('/', [CouncilSessionsController, 'index'])
     router.post('/', [CouncilSessionsController, 'store'])
-    router.get('/:id', [CouncilSessionsController, 'show'])
+    router.get('/:id', [CouncilSessionsController, 'show']).use(ViewScopeService.chan('xemDuocPhien'))
     router.put('/:id', [CouncilSessionsController, 'update'])
     router.post('/:id/open', [CouncilSessionsController, 'open'])
     router.post('/:id/close', [CouncilSessionsController, 'close'])
     router.post('/:id/publish', [CouncilSessionsController, 'publish'])
-    router.get('/:id/available-members', [SessionMembersController, 'availableMembers'])
-    router.get('/:id/members', [SessionMembersController, 'index'])
+    router.get('/:id/available-members', [SessionMembersController, 'availableMembers']).use(middleware.permission('council.create,council.update'))
+    router.get('/:id/members', [SessionMembersController, 'index']).use(ViewScopeService.chan('xemDuocPhien'))
     router.post('/:id/members', [SessionMembersController, 'store'])
     router.delete('/:id/members/:memberId', [SessionMembersController, 'destroy'])
-    router.get('/:id/available-ideas', [SessionIdeasController, 'availableIdeas'])
-    router.get('/:id/ideas', [SessionIdeasController, 'index'])
+    router.get('/:id/available-ideas', [SessionIdeasController, 'availableIdeas']).use(middleware.permission('council.create,council.update'))
+    router.get('/:id/ideas', [SessionIdeasController, 'index']).use(ViewScopeService.chan('xemDuocPhien'))
     router.post('/:id/ideas', [SessionIdeasController, 'store'])
     router.delete('/:id/ideas/:sessionIdeaId', [SessionIdeasController, 'destroy'])
     router.get('/:sessionId/ideas/:ideaId/my-score', [IdeaCouncilScoresController, 'myScore'])
@@ -873,9 +876,9 @@ router
     router.post('/:sessionId/ideas/:ideaId/submit', [IdeaCouncilScoresController, 'submitMyScore'])
     router.post('/:sessionId/scores/:scoreId/submit', [IdeaCouncilScoresController, 'submitScore'])
     router.get('/:sessionId/ideas/:ideaId/scores', [IdeaCouncilScoresController, 'listScores'])
-    router.get('/:sessionId/ideas/:ideaId/result', [IdeaCouncilScoresController, 'result'])
-    router.get('/:sessionId/results', [IdeaCouncilScoresController, 'results'])
-    router.get('/:sessionId/stats', [IdeaCouncilScoresController, 'stats'])
+    router.get('/:sessionId/ideas/:ideaId/result', [IdeaCouncilScoresController, 'result']).use(ViewScopeService.chan('xemDuocPhien', 'sessionId'))
+    router.get('/:sessionId/results', [IdeaCouncilScoresController, 'results']).use(ViewScopeService.chan('xemDuocPhien', 'sessionId'))
+    router.get('/:sessionId/stats', [IdeaCouncilScoresController, 'stats']).use(ViewScopeService.chan('xemDuocPhien', 'sessionId'))
   })
   .prefix('/api/council-sessions')
   .middleware([middleware.auth()])
@@ -897,19 +900,19 @@ router
     router
       .get('/proposal-candidates', [CallForProposalsController, 'proposalCandidatesByTypes'])
       .use(middleware.permission('cfp.create,cfp.update'))
-    router.get('/:id/audits', [CallForProposalsController, 'audits']).use(middleware.permission('cfp.view'))
+    router.get('/:id/audits', [CallForProposalsController, 'audits']).use(middleware.permission('cfp.view')).use(ViewScopeService.chan('xemDuocThongBao'))
     router
       .get('/:id/proposals', [CallForProposalsController, 'proposals'])
-      .use(middleware.permission('cfp.view'))
+      .use(middleware.permission('cfp.view')).use(ViewScopeService.chan('xemDuocThongBao'))
     router
       .get('/:id/notice-view', [CallForProposalsController, 'noticeView'])
-      .use(middleware.permission('cfp.view,cfp.update,cfp.create'))
+      .use(middleware.permission('cfp.view,cfp.update,cfp.create')).use(ViewScopeService.chan('xemDuocThongBao'))
     router
       .get('/:id/notice-preview', [CallForProposalsController, 'noticePreview'])
-      .use(middleware.permission('cfp.view,cfp.update,cfp.create'))
+      .use(middleware.permission('cfp.view,cfp.update,cfp.create')).use(ViewScopeService.chan('xemDuocThongBao'))
     router
       .get('/:id/notice-file', [CallForProposalsController, 'noticeFile'])
-      .use(middleware.permission('cfp.view,cfp.update,cfp.create'))
+      .use(middleware.permission('cfp.view,cfp.update,cfp.create')).use(ViewScopeService.chan('xemDuocThongBao'))
     router
       .get('/:id/proposal-candidates', [CallForProposalsController, 'proposalCandidates'])
       .use(middleware.permission('cfp.update'))
@@ -940,25 +943,25 @@ router
   .group(() => {
     router.get('/pending-unit-count', [ProjectProposalsController, 'pendingUnitCount'])
     router.get('/', [ProjectProposalsController, 'index'])
-    router.get('/:id/audits', [ProjectProposalsController, 'audits'])
-    router.get('/:id/members', [ProjectProposalMembersController, 'index'])
-    router.put('/:id/members', [ProjectProposalMembersController, 'update'])
-    router.get('/:id', [ProjectProposalsController, 'show'])
-    router.post('/', [ProjectProposalsController, 'store'])
-    router.put('/:id', [ProjectProposalsController, 'update'])
-    router.delete('/:id', [ProjectProposalsController, 'destroy'])
-    router.post('/:id/submit', [ProjectProposalsController, 'submit'])
-    router.post('/:id/withdraw', [ProjectProposalsController, 'withdraw'])
+    router.get('/:id/audits', [ProjectProposalsController, 'audits']).use(ViewScopeService.chan('xemDuocDeXuat'))
+    router.get('/:id/members', [ProjectProposalMembersController, 'index']).use(ViewScopeService.chan('xemDuocDeXuat'))
+    router.put('/:id/members', [ProjectProposalMembersController, 'update']).use(middleware.permission('project.update'))
+    router.get('/:id', [ProjectProposalsController, 'show']).use(ViewScopeService.chan('xemDuocDeXuat'))
+    router.post('/', [ProjectProposalsController, 'store']).use(middleware.permission('project.create'))
+    router.put('/:id', [ProjectProposalsController, 'update']).use(middleware.permission('project.update'))
+    router.delete('/:id', [ProjectProposalsController, 'destroy']).use(middleware.permission('project.update'))
+    router.post('/:id/submit', [ProjectProposalsController, 'submit']).use(middleware.permission('project.submit'))
+    router.post('/:id/withdraw', [ProjectProposalsController, 'withdraw']).use(middleware.permission('project.update'))
     router.post('/:id/unit-review', [ProjectProposalsController, 'unitReview'])
     router.post('/:id/unit-return', [ProjectProposalsController, 'unitReturn'])
     router.post('/:id/mark-valid', [ProjectProposalsController, 'markValid'])
     router.post('/:id/request-supplement', [ProjectProposalsController, 'requestSupplement'])
     router.post('/:id/reject-by-pkh', [ProjectProposalsController, 'rejectByPkh'])
-    router.post('/:id/resubmit-to-pkh', [ProjectProposalsController, 'resubmitToPkh'])
+    router.post('/:id/resubmit-to-pkh', [ProjectProposalsController, 'resubmitToPkh']).use(middleware.permission('project.submit'))
     router.post('/:id/submit-council-adjustment', [
       ProjectProposalsController,
       'submitCouncilAdjustment',
-    ])
+    ]).use(middleware.permission('project.submit'))
     router.get('/:id/adjustment-versions', [ProjectProposalsController, 'adjustmentVersions'])
     router.post('/:id/extend-adjustment', [ProjectProposalsController, 'extendAdjustment'])
   })
@@ -968,7 +971,7 @@ router
 // Hồ sơ đăng ký thực hiện nhiệm vụ trong thông báo
 router
   .group(() => {
-    router.get('/context', [ProposalRegistrationsController, 'context'])
+    router.get('/context', [ProposalRegistrationsController, 'context']).use(middleware.permission('project.create'))
     router.get('/pending-count', [ProposalRegistrationsController, 'pendingCount'])
     router.get('/pending', [ProposalRegistrationsController, 'pending'])
     router.get('/pkh-pending', [ProposalRegistrationsController, 'pkhPending'])
@@ -981,7 +984,7 @@ router
     router.post('/:id/confirm', [ProposalRegistrationsController, 'confirm'])
     router.post('/:id/return', [ProposalRegistrationsController, 'returnToDraft'])
     router.patch('/:id/pkh-reason', [ProposalRegistrationsController, 'pkhReason'])
-    router.post('/', [ProposalRegistrationsController, 'store'])
+    router.post('/', [ProposalRegistrationsController, 'store']).use(middleware.permission('project.create'))
   })
   .prefix('/api/proposal-registrations')
   .middleware([middleware.auth()])
@@ -991,22 +994,24 @@ router
   .group(() => {
     router.get('/eligible', [ProjectOutlinesController, 'eligible'])
     router.get('/', [ProjectOutlinesController, 'index'])
-    router.post('/from-proposal/:proposalId', [ProjectOutlinesController, 'fromProposal'])
+    router
+      .post('/from-proposal/:proposalId', [ProjectOutlinesController, 'fromProposal'])
+      .use(middleware.permission('project.outline_manage'))
     // Còn dùng ở thẩm định / triển khai để chọn người
     router.get('/:id/available-reviewers', [ProjectOutlineReviewsController, 'availableReviewers'])
     router.get('/:id/revision-context', [ProjectOutlinesController, 'revisionContext'])
     router.get('/:id/versions', [ProjectOutlinesController, 'versions'])
     router.get('/:id/revision-diff', [ProjectOutlinesController, 'revisionDiff'])
     router.get('/:id/export-docx', [ProjectOutlinesController, 'exportDocx'])
-    router.post('/:id/submit-revision', [ProjectOutlinesController, 'submitRevision'])
+    router.post('/:id/submit-revision', [ProjectOutlinesController, 'submitRevision']).use(middleware.permission('project.outline_manage'))
     router.post('/:id/revision-council', [ProjectOutlinesController, 'revisionCouncil'])
     router.post('/:id/revision-pkh', [ProjectOutlinesController, 'revisionPkh'])
     router.post('/:id/revision-bgh', [ProjectOutlinesController, 'revisionBgh'])
     router.post('/:id/extend-revision-deadline', [ProjectOutlinesController, 'extendRevisionDeadline'])
     router.get('/:id', [ProjectOutlinesController, 'show'])
-    router.put('/:id', [ProjectOutlinesController, 'update'])
-    router.post('/:id/submit', [ProjectOutlinesController, 'submit'])
-    router.post('/:id/withdraw', [ProjectOutlinesController, 'withdraw'])
+    router.put('/:id', [ProjectOutlinesController, 'update']).use(middleware.permission('project.outline_manage'))
+    router.post('/:id/submit', [ProjectOutlinesController, 'submit']).use(middleware.permission('project.outline_manage'))
+    router.post('/:id/withdraw', [ProjectOutlinesController, 'withdraw']).use(middleware.permission('project.outline_manage'))
     router.post('/:id/reopen-draft', [ProjectOutlinesController, 'reopenDraft'])
   })
   .prefix('/api/project-outlines')
@@ -1199,7 +1204,7 @@ router
 // --- KPI Engine (giờ NCKH theo QĐ 1883)
 router
   .group(() => {
-    router.get('/teachers/:profileId', [KpisController, 'teachersShow'])
+    router.get('/teachers/:profileId', [KpisController, 'teachersShow']).use(ViewScopeService.chan('xemDuocHoSo', 'profileId'))
     router.get('/publications/:id/breakdown', [KpisController, 'publicationsBreakdown'])
     router.get('/nckh-hours-report', [KpisController, 'nckhHoursReport'])
     router.get('/nckh-hours-report/export-excel', [KpisController, 'exportNckhHoursReportExcel'])

@@ -21,6 +21,8 @@ import {
   loadOutline,
   parseFiles,
   today,
+  duocXemNhiemVu,
+  laTruongDonViCua,
 } from '#services/module56_common'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 
@@ -367,11 +369,13 @@ export default class ProjectProgressService {
   }
 
   private static async assertViewer(userId: number, outline: ProjectOutline) {
-    if (await isCnnv(userId, outline)) return
     if (
-      (await hasPerm(userId, 'project.contract_manage')) ||
-      (await hasPerm(userId, 'project.view')) ||
-      (await hasPerm(userId, 'project.budget_confirm'))
+      (await duocXemNhiemVu(userId, outline, [
+        'project.contract_manage',
+        'project.outline_approve',
+        'project.budget_confirm',
+      ])) ||
+      (await laTruongDonViCua(userId, outline))
     ) {
       return
     }

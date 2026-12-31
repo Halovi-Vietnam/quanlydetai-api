@@ -163,11 +163,11 @@ export default class AdminStudentsController {
           updated_at: now,
         })
         .returning('id')
-      const scientistRole = await Role.findBy('code', 'SCIENTIST')
-      if (scientistRole && inserted?.id) {
+      const studentRole = await Role.findBy('code', 'SV')
+      if (studentRole && inserted?.id) {
         await db.knexQuery().table('user_role_assignments').insert({
           user_id: inserted.id,
-          role_id: scientistRole.id,
+          role_id: studentRole.id,
           is_active: true,
           created_at: now,
           updated_at: now,

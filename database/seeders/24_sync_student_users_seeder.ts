@@ -11,7 +11,7 @@ import Role from '#models/role'
  */
 export default class extends BaseSeeder {
   async run() {
-    const scientistRole = await Role.findBy('code', 'SCIENTIST')
+    const studentRole = await Role.findBy('code', 'SV')
     const students = await Student.query().orderBy('id', 'asc')
 
     const existingRows = await db.from('users').select('email')
@@ -67,15 +67,15 @@ export default class extends BaseSeeder {
       await db.knexQuery().table('users').insert(toInsert.slice(i, i + CHUNK)).onConflict('email').ignore()
     }
 
-    // Gán role SCIENTIST trong user_roles cho TẤT CẢ tài khoản sinh viên (cả mới tạo lẫn cũ chưa có role)
-    if (scientistRole) {
+    // Gán role SV trong user_roles cho TẤT CẢ tài khoản sinh viên (cả mới tạo lẫn cũ chưa có role)
+    if (studentRole) {
       const studentUsers = await db
         .from('users')
         .where('role_label', 'Sinh viên')
         .select('id')
       const existingRoleRows = await db
         .from('user_role_assignments')
-        .where('role_id', scientistRole.id)
+        .where('role_id', studentRole.id)
         .select('user_id')
       const hasRoleSet = new Set(existingRoleRows.map((r: { user_id: number }) => r.user_id))
 
@@ -83,7 +83,7 @@ export default class extends BaseSeeder {
         .filter((u: { id: number }) => !hasRoleSet.has(u.id))
         .map((u: { id: number }) => ({
           user_id: u.id,
-          role_id: scientistRole.id,
+          role_id: studentRole.id,
           is_active: true,
           created_at: now,
           updated_at: now,
@@ -92,7 +92,7 @@ export default class extends BaseSeeder {
       for (let i = 0; i < roleRows.length; i += CHUNK) {
         await db.knexQuery().table('user_role_assignments').insert(roleRows.slice(i, i + CHUNK))
       }
-      console.log(`ASSIGNED SCIENTIST ROLE TO ${roleRows.length} STUDENT USERS`)
+      console.log(`ASSIGNED SV ROLE TO ${roleRows.length} STUDENT USERS`)
     }
 
     console.log(
