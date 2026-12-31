@@ -113,7 +113,7 @@ export default class ProposalRegistrationService {
     if (!daChon && !hoSo) throw new LoiHoSoDangKy(CHUA_CHON)
     const thanhVien = hoSo ? await taiThanhVien(hoSo.id) : []
     return {
-      dangMo: dangMo && daChon,
+      dangMo: dangMo && daChon && !nhiemVu.catalogRegistrationStatus,
       hanNop: isoHanNop(cfp.submissionPeriod?.deadlineAt ?? cfp.deadlineAt),
       thongBao: { id: cfp.id, title: cfp.title, status: cfp.status },
       nhiemVu: {
@@ -202,6 +202,7 @@ export default class ProposalRegistrationService {
         if (!conThuoc) {
           throw new LoiHoSoDangKy('Nhiệm vụ không thuộc thông báo này.')
         }
+        this.chanNhiemVuDaChot(conThuoc)
 
       let row = await ProposalRegistration.query({ client: trx })
         .where('project_proposal_id', nhiemVu.id)
@@ -383,10 +384,11 @@ export default class ProposalRegistrationService {
     if (chu && chu.length > 2000) {
       throw new LoiHoSoDangKy('Ghi chú tối đa 2000 ký tự.')
     }
+    await row.load('projectProposal')
+    this.chanNhiemVuDaChot(row.projectProposal)
     row.unitComment = chu
     row.status = 'CHO_PKH'
     await row.save()
-    await row.load('projectProposal')
 
     await NotificationService.notifyPkhRegistrationReady({
       id: row.id,
@@ -496,6 +498,16 @@ export default class ProposalRegistrationService {
       pkhReason: row.pkhReason,
       status: row.status,
       submittedAt: row.submittedAt?.toISO() ?? null,
+    }
+  }
+
+  /** Nhiệm vụ đã chốt thì PKH không xét thêm đơn nào nữa, nhận đơn mới sẽ bị treo */
+  private static chanNhiemVuDaChot(nhiemVu: ProjectProposal) {
+    if (nhiemVu.catalogRegistrationStatus === 'DA_GIAO') {
+      throw new LoiHoSoDangKy('Nhiệm vụ đã được phân công.')
+    }
+    if (nhiemVu.catalogRegistrationStatus === 'DM_DONG_DANG_KY') {
+      throw new LoiHoSoDangKy('Nhiệm vụ đã đóng đăng ký.')
     }
   }
 

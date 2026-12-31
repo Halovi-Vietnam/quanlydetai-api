@@ -763,6 +763,7 @@ export default class CallForProposalService {
       ownerName: p.ownerName,
       ownerUnit: p.ownerUnit,
       status: p.status,
+      catalogRegistrationStatus: p.catalogRegistrationStatus,
       projectProcessType: ppt
         ? { id: Number(ppt.id), code: ppt.code, name: ppt.name }
         : null,
