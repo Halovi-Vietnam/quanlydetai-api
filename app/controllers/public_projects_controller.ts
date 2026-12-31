@@ -87,7 +87,8 @@ export default class PublicProjectsController {
     }
 
     if (executionStatus) {
-      query.where('execution_status', executionStatus)
+      // Một nhãn trên cổng gộp nhiều mã, ngăn cách bằng dấu phẩy
+      query.whereIn('execution_status', executionStatus.split(','))
     }
 
     if (year && Number.isFinite(year)) {

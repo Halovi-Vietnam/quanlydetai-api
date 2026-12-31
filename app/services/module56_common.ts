@@ -114,13 +114,14 @@ export async function assertCnnv(userId: number, outline: ProjectOutline) {
 
 export async function taskUserIds(outline: ProjectOutline) {
   const ids = new Set<number>()
-  if (outline.ownerId) ids.add(outline.ownerId)
+  if (outline.ownerId) ids.add(Number(outline.ownerId))
   const members = await ProjectOutlineMember.query().where('project_outline_id', outline.id)
   const profileIds = members.map((m) => m.profileId).filter((id): id is number => !!id)
   if (profileIds.length) {
     const profiles = await ScientificProfile.query().whereIn('id', profileIds).select('id', 'user_id')
     for (const p of profiles) {
-      if (p.userId) ids.add(p.userId)
+      // user_id là bigint, driver pg trả về chuỗi
+      if (p.userId) ids.add(Number(p.userId))
     }
   }
   return ids

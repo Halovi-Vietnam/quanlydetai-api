@@ -2367,6 +2367,7 @@ export default class ProjectFinalService {
         code: outline.code,
         title: outline.title,
         role: target.role,
+        level: outline.level,
         year,
         classification: label,
         budget,

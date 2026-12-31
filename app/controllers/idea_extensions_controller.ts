@@ -156,10 +156,8 @@ export default class IdeaExtensionsController {
     }
 
     const { proposal } = await IdeaToProposalService.createDraftFromIdea(idea, user.id)
-    if (proposal.status !== 'APPROVED') {
-      proposal.status = 'APPROVED'
-      await proposal.save()
-    }
+    // Mời thẳng thuyết minh thì bỏ qua bước đăng ký, phân công nên phải mở quyền soạn tại đây
+    await proposal.merge({ status: 'APPROVED', canWriteOutline: true }).save()
 
     let outline = await ProjectOutline.query().where('project_proposal_id', proposal.id).first()
     let createdOutline = false
