@@ -10,6 +10,10 @@ import type { CouncilMember, ExplanationItem, FinalProduct, MinutesBody } from '
 import ProjectFinalSheet from '#models/project_final_sheet'
 import ProjectAsset from '#models/project_asset'
 import ProjectBudgetEntry from '#models/project_budget_entry'
+import {
+  PROPOSAL_MEMBER_ROLE_LABELS,
+  resolveProposalMemberRole,
+} from '#constants/proposal_member_role'
 import ProjectOutlineMember from '#models/project_outline_member'
 import ScientificProfile from '#models/scientific_profile'
 import ContractTemplateService from '#services/contract_template_service'
@@ -2399,7 +2403,9 @@ export default class ProjectFinalService {
       const profile = await ScientificProfile.find(member.profileId, { client: trx })
       if (!profile) continue
       if (targets.some((t) => t.profile.id === profile.id)) continue
-      targets.push({ profile, role: member.role === 'PRINCIPAL' ? 'Chủ nhiệm' : 'Thành viên' })
+      // Cùng nguồn và cùng nhãn với cổng công khai (project_outline_members.role)
+      const role = PROPOSAL_MEMBER_ROLE_LABELS[resolveProposalMemberRole(member.role)]
+      targets.push({ profile, role })
     }
     const label = classification && classification in CLASSIFICATION_LABEL
       ? CLASSIFICATION_LABEL[classification as FinalClassification]

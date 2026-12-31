@@ -4,6 +4,7 @@ import User from '#models/user'
 import ProjectProposal from '#models/project_proposal'
 import ProjectOutline from '#models/project_outline'
 import ProjectFinalCase from '#models/project_final_case'
+import ProjectOutlineMember from '#models/project_outline_member'
 import ScientificProfile from '#models/scientific_profile'
 import ProjectFinalService from '#services/project_final_service'
 
@@ -85,5 +86,49 @@ test.group('Module 6 — chủ nhiệm xác nhận thanh lý', (group) => {
     await hoSo.refresh()
     assert.equal(tm.executionStatus, 'HOAN_THANH')
     assert.deepInclude(hoSo.completedResearchTasks![0], { outlineId: tm.id, role: 'Chủ nhiệm' })
+  })
+
+  test('vai trò thành viên trong e-CV khớp vai trò trên cổng công khai', async ({
+    assert,
+    client,
+  }) => {
+    const { user, tm } = await dung()
+    const nhan = { SECRETARY: 'Thư ký', MEMBER: 'Thành viên' }
+    const hoSoTheoVai: Record<string, ScientificProfile> = {}
+    for (const [i, role] of (['SECRETARY', 'MEMBER'] as const).entries()) {
+      const email = `${role}.${tm.code}@test.local`.toLowerCase()
+      const thanhVien = await User.create({
+        fullName: `Người ${role}`,
+        email,
+        password: 'chi-dung-trong-test',
+        role: 'NCV',
+        isActive: true,
+      })
+      const hoSo = await ScientificProfile.create({
+        userId: thanhVien.id,
+        fullName: `Người ${role}`,
+        workEmail: email,
+        organization: 'Trường',
+        status: 'VERIFIED',
+      })
+      hoSoTheoVai[role] = hoSo
+      await ProjectOutlineMember.create({
+        projectOutlineId: tm.id,
+        profileId: hoSo.id,
+        fullName: hoSo.fullName,
+        role,
+        memberOrder: i + 1,
+      })
+    }
+    await ProjectFinalService.cnnvLiquidation(tm.id, user.id)
+
+    const res = await client.get(`/api/public/projects/${tm.id}`)
+    res.assertStatus(200)
+    for (const m of res.body().data.members) {
+      const hoSo = hoSoTheoVai[m.role]
+      await hoSo.refresh()
+      assert.equal(hoSo.completedResearchTasks![0].role, nhan[m.role as keyof typeof nhan])
+    }
+    assert.lengthOf(res.body().data.members, 2)
   })
 })
