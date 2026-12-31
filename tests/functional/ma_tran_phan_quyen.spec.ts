@@ -16,39 +16,21 @@ import ProjectProposal from '#models/project_proposal'
 import ProjectOutline from '#models/project_outline'
 import ProjectOutlineDefenseSession from '#models/project_outline_defense_session'
 import ScientificProfile from '#models/scientific_profile'
+import { MA_TRAN } from '#database/seeders/28_module5_role_permissions_seeder'
 
-/** Quyền từng vai trò khi cấu hình đúng sheet 03_AUT_MaTranPhanQuyen,VT (chỉ các mã test này đụng tới) */
-const Y_TUONG = ['idea.view', 'idea.create', 'idea.update', 'idea.submit', 'idea.delete']
-const PKH = [
-  ...['profile.view_all', 'profile.verify', 'idea.view', 'idea.review', 'council.view'],
-  ...['council.create', 'council.update', 'cfp.view', 'cfp.create', 'cfp.update'],
-  ...['project.review', 'project.contract_manage', 'project.liquidation', 'contract_template.view'],
-]
+/** Quyền từng vai trò lấy từ seeder, để mỗi dòng ma trận kiểm luôn dữ liệu seeder cấp */
 const VAI_TRO = {
-  ADMIN: [
-    'profile.view_all',
-    'idea.view',
-    'council.view',
-    'org_profile.view',
-    'system_config.update',
-  ],
-  BGH: [
-    ...['profile.view_all', 'idea.view', 'idea.approve', 'council.view', 'cfp.view', 'cfp.approve'],
-    ...['project.approve', 'project.outline_approve', 'org_profile.view'],
-  ],
-  PKH_TP: [...PKH, 'council.propose_order'],
-  PKH_CV: PKH,
-  TK: ['profile.view_department', 'idea.view', 'project.assign_reviewer'],
-  GV: [
-    ...Y_TUONG,
-    ...['cfp.view', 'project.view', 'project.create', 'project.update', 'project.submit'],
-    'project.outline_manage',
-  ],
-  HD: ['council.score', 'project.blind_review_score'],
-  TC_HC: ['profile.view_all', 'project.contract_publish', 'cfp.publish', 'org_profile.view'],
-  KH_TC: ['profile.view_all', 'project.budget_confirm', 'project.liquidation', 'finance.view'],
-  CSVC: ['profile.view_all', ...Y_TUONG, 'project.procurement_handle'],
-  SV: [...Y_TUONG, 'cfp.view'],
+  ADMIN: MA_TRAN.SYSTEM_ADMIN.codes,
+  BGH: MA_TRAN.BAN_GIAM_HIEU.codes,
+  PKH_TP: MA_TRAN.RESEARCH_MANAGER.codes,
+  PKH_CV: MA_TRAN.RESEARCH_OFFICE.codes,
+  TK: MA_TRAN.TK.codes,
+  GV: MA_TRAN.GV.codes,
+  HD: MA_TRAN.HD.codes,
+  TC_HC: MA_TRAN.TC_HC.codes,
+  KH_TC: MA_TRAN.KH_TC.codes,
+  CSVC: MA_TRAN.CSVC.codes,
+  SV: MA_TRAN.SV.codes,
 }
 type VaiTro = keyof typeof VAI_TRO
 const TAT_CA = Object.keys(VAI_TRO) as VaiTro[]
@@ -66,7 +48,7 @@ async function taoUser(codes: string[], departmentId: number | null = null) {
     departmentId,
   })
   const role = await Role.create({ code: `MT_${n}`, name: `MT ${n}`, status: 'ACTIVE' })
-  for (const code of ['profile.view_own', 'profile.update_own', ...codes]) {
+  for (const code of new Set(['profile.view_own', 'profile.update_own', ...codes])) {
     const [module, action] = code.split('.')
     const perm = await Permission.firstOrCreate(
       { code },
@@ -298,7 +280,8 @@ test.group('Ma trận phân quyền', (group) => {
       requireUnitReview: true,
       deadlineAt: DateTime.now().plus({ days: 30 }),
     } as any)
-    const xuLy: VaiTro[] = ['BGH', 'PKH_TP', 'PKH_CV']
+    // TC-HC, TC-KT nhập số văn bản khi phát hành (STT 10)
+    const xuLy: VaiTro[] = ['BGH', 'PKH_TP', 'PKH_CV', 'TC_HC', 'KH_TC']
     for (const duoi of ['', '/audits', '/proposals']) {
       await kiemTra(ctx, tk, '10', 'get', `/api/call-for-proposals/${cfp.id}${duoi}`, xuLy)
     }
@@ -445,10 +428,15 @@ test.group('Ma trận phân quyền', (group) => {
     ;(await goi(admin.token)).assertStatus(200)
   })
 
-  test('file đính kèm, hợp đồng, biên bản chỉ tải được khi đã đăng nhập', async ({ client, assert }) => {
+  test('file đính kèm, hợp đồng, biên bản chỉ tải được khi đã đăng nhập', async ({
+    client,
+    assert,
+  }) => {
     const u = await taoUser([])
     const me = await client.get('/api/auth/me').bearerToken(u.token)
-    const cookie = [me.headers()['set-cookie']].flat().find((c: string) => c.startsWith('khcn-file='))!
+    const cookie = [me.headers()['set-cookie']]
+      .flat()
+      .find((c: string) => c.startsWith('khcn-file='))!
     assert.match(cookie, /HttpOnly/i)
     const gui = cookie.split(';')[0]
     for (const url of [
@@ -466,7 +454,9 @@ test.group('Ma trận phân quyền', (group) => {
     ;(await client.get('/api/auth/me').header('cookie', gui)).assertStatus(401)
     // Đăng xuất thì cookie cũ hết tác dụng
     ;(await client.post('/api/auth/logout').bearerToken(u.token)).assertStatus(200)
-    ;(await client.get('/uploads/defense-minutes/khong-co.html').header('cookie', gui)).assertStatus(401)
+    ;(
+      await client.get('/uploads/defense-minutes/khong-co.html').header('cookie', gui)
+    ).assertStatus(401)
   })
 
   test('dòng 37, 38: thông tin trường và sao lưu', async (ctx) => {
