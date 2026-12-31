@@ -111,7 +111,8 @@ export default class ProjectOutlineMinutesService {
     }
   }
 
-  static async getMinutesContext(session: ProjectOutlineDefenseSession) {
+  /** phieuDuocXem: chỉ trả điểm của các thành viên này và ẩn điểm trung bình; bỏ trống là xem hết */
+  static async getMinutesContext(session: ProjectOutlineDefenseSession, phieuDuocXem?: number[]) {
     const members = await ProjectOutlineDefenseMember.query().where('session_id', session.id)
     const outlines = await ProjectOutlineAppraisalService.loadOutlines(session.id)
     const items = await ProjectOutlineDefenseMinutesItem.query().where('session_id', session.id)
@@ -121,6 +122,16 @@ export default class ProjectOutlineMinutesService {
     for (const o of outlines) {
       const summary = await this.computeScoreSummary(session.id, o.id)
       const item = itemByOid.get(Number(o.id))
+      const minutesItem = item ? this.serializeItem(item, o) : null
+      if (phieuDuocXem) {
+        summary.averageScore = null
+        if (minutesItem) minutesItem.averageScore = null
+        for (const m of summary.memberScores) {
+          if (phieuDuocXem.includes(Number(m.memberId))) continue
+          m.totalScore = null
+          m.conclusion = null
+        }
+      }
       outlineBlocks.push({
         outline: {
           id: o.id,
@@ -132,7 +143,7 @@ export default class ProjectOutlineMinutesService {
           requestedBudget: Number(o.requestedBudget || 0),
         },
         scoreSummary: summary,
-        minutesItem: item ? this.serializeItem(item, o) : null,
+        minutesItem,
       })
     }
 
@@ -158,7 +169,8 @@ export default class ProjectOutlineMinutesService {
       totalBallots: session.totalBallots,
       validBallots: session.validBallots,
       invalidBallots: session.invalidBallots,
-      minutesFileUrl: session.minutesFileUrl,
+      minutesFileUrl: phieuDuocXem ? null : session.minutesFileUrl,
+      scoresHidden: !!phieuDuocXem,
       finalizedAt: session.finalizedAt?.toISO() ?? null,
       locked: session.status === 'FINALIZED',
       canOpenMinutes,

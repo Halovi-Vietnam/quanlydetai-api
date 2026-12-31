@@ -163,7 +163,13 @@ export default class IdeasController {
     const rows = paginated.all()
     await this.damBaoDeXuatDaPheDuyet(rows)
     const linkMap = await this.mapLinkedProposalIds(rows.map((i) => Number(i.id)))
-    const data = rows.map((i) => this.serializeListItem(i, this.layIdDeXuat(linkMap, i.id)))
+    // Danh sách này chỉ có ý tưởng của chính tác giả, nên kèm lý do từ chối
+    const data = rows.map((i) => ({
+      ...this.serializeListItem(i, this.layIdDeXuat(linkMap, i.id)),
+      rejectedStage: i.rejectedStage,
+      rejectedReason: i.rejectedReason,
+      rejectedAt: i.rejectedAt?.toISO() ?? null,
+    }))
     return response.ok({
       success: true,
       data,

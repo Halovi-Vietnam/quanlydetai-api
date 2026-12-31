@@ -76,7 +76,8 @@ export default class ProjectOutlineAppraisalService {
     }
   }
 
-  static async serializeFull(session: ProjectOutlineDefenseSession) {
+  /** phieuDuocXem: chỉ các thành viên này còn điểm/nhận xét, phiếu khác chỉ còn trạng thái nộp; bỏ trống là xem hết */
+  static async serializeFull(session: ProjectOutlineDefenseSession, phieuDuocXem?: number[]) {
     await session.load('members')
     const outlines = await this.loadOutlines(session.id)
     const sheets = await ProjectOutlineDefenseScoreSheet.query().where('session_id', session.id)
@@ -121,6 +122,8 @@ export default class ProjectOutlineAppraisalService {
 
     return {
       ...base,
+      // Biên bản cũ còn lưu sau khi mở khóa, trong đó có điểm từng người
+      ...(phieuDuocXem ? { finalScore: null, minutesHtml: null, minutesFileUrl: null } : {}),
       title: session.title,
       decisionDraftHtml,
       decisionCode: session.decisionCode,
@@ -140,7 +143,20 @@ export default class ProjectOutlineAppraisalService {
         ownerUnit: o.ownerUnit,
         field: o.field,
       })),
-      scoreSheets: sheets.map((s) => this.serializeScoreSheet(s)),
+      scoreSheets: sheets.map((s) => {
+        const phieu = this.serializeScoreSheet(s)
+        if (!phieuDuocXem || phieuDuocXem.includes(Number(s.memberId))) return phieu
+        return {
+          ...phieu,
+          precheckEligible: null,
+          precheckConflictCleared: null,
+          precheckEthicsOk: null,
+          scores: [],
+          totalScore: null,
+          conclusion: null,
+          generalComment: null,
+        }
+      }),
       scoreProgress: {
         total: sheets.length,
         submitted: sheets.filter((s) => s.status === 'SUBMITTED').length,

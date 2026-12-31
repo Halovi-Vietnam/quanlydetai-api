@@ -9,8 +9,12 @@ import RolePermission from '#models/role_permission'
 import UserRoleAssignment from '#models/user_role_assignment'
 import ProjectProposal from '#models/project_proposal'
 import ProjectOutline from '#models/project_outline'
+import Idea from '#models/idea'
 import ProjectOutlineDefenseSession from '#models/project_outline_defense_session'
 import ProjectOutlineDefenseMember from '#models/project_outline_defense_member'
+import ProjectOutlineDefenseSessionOutline from '#models/project_outline_defense_session_outline'
+import ProjectOutlineDefenseScoreSheet from '#models/project_outline_defense_score_sheet'
+import ProjectOutlineDefenseMinutesItem from '#models/project_outline_defense_minutes_item'
 import ProjectContractService from '#services/project_contract_service'
 import ProjectOutlineMinutesService from '#services/project_outline_minutes_service'
 import { VN_ZONE, endOfVnDay } from '#utils/vn_day'
@@ -248,5 +252,175 @@ test.group('Module 4 — thẩm định thuyết minh', (group) => {
     assert.equal(await goi(nhayCap, pkh.token, 'revision-pkh', dongY), 200)
     assert.equal(await goi(nhayCap, chuTich.token, 'revision-council', dongY), 200)
     assert.equal(nhayCap.status, 'CHO_BGH_DUYET_TM')
+  })
+
+  test('E2E-06 bước 5: phản biện không xem điểm người khác trước khi chốt biên bản', async ({
+    client,
+    assert,
+  }) => {
+    const chuNhiem = await taoUser()
+    const p = await taoDeXuat(chuNhiem.user, 'DUOC_CHON')
+    const outline = await ProjectOutline.create({
+      projectProposalId: p.id,
+      code: `TM-ST-${++seq}`,
+      title: 'TM',
+      ownerId: chuNhiem.user.id,
+      ownerName: chuNhiem.user.fullName,
+      status: 'BAOVE_PENDING',
+    } as any)
+    const session = await ProjectOutlineDefenseSession.create({
+      projectOutlineId: outline.id,
+      status: 'PUBLISHED',
+      meetingMode: 'OFFLINE',
+      meetingAt: DateTime.now().minus({ days: 1 }),
+      createdBy: chuNhiem.user.id,
+      // Biên bản cũ còn lại sau khi mở khóa
+      minutesHtml: '<p>87</p>',
+      minutesFileUrl: '/uploads/defense-minutes/cu.html',
+    } as any)
+    await ProjectOutlineDefenseSessionOutline.create({
+      sessionId: session.id,
+      projectOutlineId: outline.id,
+      sortOrder: 0,
+    } as any)
+    outline.activeDefenseSessionId = session.id
+    await outline.save()
+
+    const themThanhVien = async (vaiTro: string, diem: number | null) => {
+      const nguoi = await taoUser()
+      const tv = await ProjectOutlineDefenseMember.create({
+        sessionId: session.id,
+        userId: nguoi.user.id,
+        memberName: nguoi.user.fullName,
+        roleInCouncil: vaiTro,
+      } as any)
+      await ProjectOutlineDefenseScoreSheet.create({
+        sessionId: session.id,
+        memberId: tv.id,
+        projectOutlineId: outline.id,
+        status: diem === null ? 'DRAFT' : 'SUBMITTED',
+        scoresJson: [{ code: 'A', name: 'A', maxScore: 100, score: diem }],
+        totalScore: diem,
+        conclusion: diem === null ? null : 'DE_XUAT',
+        generalComment: diem === null ? null : 'Nhận xét kín',
+      } as any)
+      return { ...nguoi, memberId: Number(tv.id) }
+    }
+    const chuTich = await themThanhVien('CHU_TICH', 81)
+    const thuKy = await themThanhVien('THU_KY', 82)
+    const phanBien1 = await themThanhVien('PHAN_BIEN_1', 83)
+    const phanBien2 = await themThanhVien('PHAN_BIEN_2', null)
+    const uyVien = await themThanhVien('UY_VIEN', 84)
+    await ProjectOutlineDefenseMinutesItem.create({
+      sessionId: session.id,
+      projectOutlineId: outline.id,
+      averageScore: 82.5,
+      validSheetCount: 4,
+      invalidSheetCount: 1,
+    } as any)
+
+    const lay = async (duong: string, token: string) => {
+      const res = await client.get(`/api/${duong}`).bearerToken(token)
+      res.assertStatus(200)
+      return res.body().data
+    }
+    /** Mọi điểm người xem nhận được ở hai API của phiên, theo memberId */
+    const xem = async (token: string) => {
+      const phien = await lay(`project-outline-defenses/${session.id}`, token)
+      const bb = await lay(`project-outline-defenses/${session.id}/minutes`, token)
+      const khoi = bb.outlines[0]
+      const coDiem = (rows: any[]) =>
+        rows
+          .filter((r) => r.totalScore !== null)
+          .map((r) => Number(r.memberId))
+          .sort((a, b) => a - b)
+      return {
+        phien,
+        bb,
+        phieu: coDiem(phien.scoreSheets),
+        bienBan: coDiem(khoi.scoreSummary.memberScores),
+        trungBinh: [khoi.scoreSummary.averageScore, khoi.minutesItem.averageScore],
+      }
+    }
+    const tatCa = [chuTich, thuKy, phanBien1, uyVien].map((x) => x.memberId).sort((a, b) => a - b)
+
+    for (const nguoi of [phanBien1, phanBien2, uyVien]) {
+      const cuaMinh = nguoi === phanBien2 ? [] : [nguoi.memberId]
+      const kq = await xem(nguoi.token)
+      assert.deepEqual(kq.phieu, cuaMinh)
+      assert.deepEqual(kq.bienBan, cuaMinh)
+      assert.deepEqual(kq.trungBinh, [null, null])
+      assert.isNull(kq.phien.minutesHtml)
+      assert.isNull(kq.phien.minutesFileUrl)
+      assert.isNull(kq.bb.minutesFileUrl)
+      const phieuKhac = kq.phien.scoreSheets.filter(
+        (s: any) => Number(s.memberId) !== nguoi.memberId
+      )
+      assert.isTrue(
+        phieuKhac.every((s: any) => !s.scores.length && !s.generalComment && !s.conclusion)
+      )
+      // Vẫn thấy tiến độ nộp
+      assert.equal(kq.phien.scoreProgress.submitted, 4)
+      const nguCanh = await lay(`project-outlines/${outline.id}/revision-context`, nguoi.token)
+      assert.isNull(nguCanh.finalScore)
+      assert.isNull(nguCanh.minutesFileUrl)
+    }
+
+    const pkh = await taoUser(['project.defense_manage'])
+    const bgh = await taoUser(['project.outline_approve'])
+    const quanTri = await taoUser(['system_config.update'])
+    for (const nguoi of [thuKy, chuTich, pkh, bgh, quanTri]) {
+      const kq = await xem(nguoi.token)
+      assert.deepEqual(kq.phieu, tatCa)
+      assert.deepEqual(kq.bienBan, tatCa)
+      assert.deepEqual(kq.trungBinh, [82.5, 82.5])
+    }
+
+    // TC-HC phát hành quyết định, không chấm và không lập biên bản
+    const tchc = await taoUser(['project.contract_publish'])
+    const ds = await lay('project-outline-defenses', tchc.token)
+    const dong = ds.find((s: any) => Number(s.id) === Number(session.id))
+    assert.isTrue(dong.scoreSheets.every((s: any) => s.totalScore === null))
+
+    session.status = 'FINALIZED'
+    await session.save()
+    const sauChot = await xem(phanBien2.token)
+    assert.deepEqual(sauChot.phieu, tatCa)
+    assert.deepEqual(sauChot.trungBinh, [82.5, 82.5])
+    const nguCanh = await lay(`project-outlines/${outline.id}/revision-context`, phanBien2.token)
+    assert.equal(nguCanh.finalScore, 82.5)
+  })
+
+  test('Tác giả xem được lý do ý tưởng bị từ chối, người khác không thấy ý tưởng đó', async ({
+    client,
+    assert,
+  }) => {
+    const tacGia = await taoUser()
+    const nguoiKhac = await taoUser()
+    const idea = await Idea.create({
+      code: `YT-ST-${++seq}`,
+      title: 'Ý tưởng',
+      summary: 'Tóm tắt',
+      field: 'CNTT',
+      suitableLevels: ['QT-I'],
+      ownerId: tacGia.user.id,
+      ownerName: tacGia.user.fullName,
+      ownerUnit: 'Khoa Toán - Tin',
+      status: 'REJECTED',
+      priority: 'MEDIUM',
+      rejectedStage: 'PHONG_KH_SO_LOAI',
+      rejectedReason: 'Trùng đề tài đã có',
+      rejectedAt: DateTime.now(),
+    } as any)
+    const cuaToi = async (token: string) => {
+      const res = await client.get('/api/ideas/my').bearerToken(token)
+      res.assertStatus(200)
+      return res.body().data
+    }
+    const [dong] = await cuaToi(tacGia.token)
+    assert.equal(dong.id, idea.id)
+    assert.equal(dong.rejectedStage, 'PHONG_KH_SO_LOAI')
+    assert.equal(dong.rejectedReason, 'Trùng đề tài đã có')
+    assert.lengthOf(await cuaToi(nguoiKhac.token), 0)
   })
 })
