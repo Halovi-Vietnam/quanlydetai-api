@@ -1,11 +1,17 @@
 import { test } from '@japa/runner'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import PizZip from 'pizzip'
 import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
 import ProjectProposal from '#models/project_proposal'
 import ProjectOutline from '#models/project_outline'
 import ProjectFinalCase from '#models/project_final_case'
 import ScientificProfile from '#models/scientific_profile'
+import ContractTemplate from '#models/contract_template'
 import ProjectFinalService from '#services/project_final_service'
+import { findGeneratedContractFilePath } from '#utils/docx_merge_helper'
+import { resolveContractTemplateDir } from '#utils/contract_template_storage'
 
 async function dung() {
   const ma = `TL${process.hrtime.bigint()}`
@@ -85,5 +91,49 @@ test.group('Module 6 — chủ nhiệm xác nhận thanh lý', (group) => {
     await hoSo.refresh()
     assert.equal(tm.executionStatus, 'HOAN_THANH')
     assert.deepInclude(hoSo.completedResearchTasks![0], { outlineId: tm.id, role: 'Chủ nhiệm' })
+  })
+
+  test('biên bản thanh lý ghi đúng khoán, không khoán và cấp quản lý', async ({
+    assert,
+    cleanup,
+  }) => {
+    const { tm, hs } = await dung()
+    const mau = path.join(await resolveContractTemplateDir(), `${tm.code}.docx`)
+    await fs.copyFile('resources/thanh-ly/BM-05.10_Bien_ban_nghiem_thu_thanh_ly_co_bien.docx', mau)
+    cleanup(() => fs.rm(mau, { force: true }))
+    await ContractTemplate.query().where('template_type', 'THANH_LY').update({ is_default: false })
+    await ContractTemplate.create({
+      code: tm.code,
+      name: 'Mẫu thanh lý thử',
+      templateType: 'THANH_LY',
+      formCode: 'BM-05.10',
+      fileName: 'mau.docx',
+      storedFileName: `${tm.code}.docx`,
+      fileUrl: '/mau.docx',
+      detectedVariables: [],
+      isDefault: true,
+      status: 'ACTIVE',
+      version: 1,
+    })
+    tm.merge({
+      level: 'TRUONG',
+      requestedBudget: 60_000_000,
+      approvedBudget: 60_000_000,
+      budgetMatrix: { STATE_LUMP: {}, STATE_NON_LUMP: { THU_LAO: 60_000_000 }, NON_STATE: {} },
+    })
+    await tm.save()
+
+    await (ProjectFinalService as any).writeLiquidationFile(tm, hs)
+    assert.match(hs.liquidationFileName!, /^BM0510_/)
+    const file = (await findGeneratedContractFilePath(hs.liquidationFileName!))!
+    cleanup(() => fs.rm(file, { force: true }))
+    const chu = new PizZip(await fs.readFile(file))
+      .file('word/document.xml')!
+      .asText()
+      .replace(/<[^>]+>/g, '')
+    assert.include(chu, 'Kinh phí giao khoán chi: 0 đồng')
+    assert.include(chu, 'Kinh phí không giao khoán chi: 60.000.000 đồng')
+    assert.include(chu, 'Cấp quản lý: Cấp Trường')
+    assert.notInclude(chu, 'TRUONG')
   })
 })

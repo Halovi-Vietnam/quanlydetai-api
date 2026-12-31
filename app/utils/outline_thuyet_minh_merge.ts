@@ -497,12 +497,8 @@ export function buildBm0202HtmlBlocks(
   }
 }
 
-/**
- * Xây map biến merge từ bản ghi thuyết minh.
- * Các trường HTML chỉ đặt plain-text fallback; xuất DOCX nên dùng htmlBlocks.
- */
-export function buildBm0202MergeData(outline: ProjectOutline): Record<string, string> {
-  const now = DateTime.now()
+/** Nguồn kinh phí và phần khoán / không khoán khai trên thuyết minh */
+function docKhoanChi(outline: ProjectOutline) {
   const fbRaw = outline.fundingBreakdown
   const ngoaiTruongLegacy =
     Number(fbRaw?.externalStateLocal || 0) +
@@ -521,8 +517,6 @@ export function buildBm0202MergeData(outline: ProjectOutline): Record<string, st
     lumpSumAmount: Number(fbRaw?.lumpSumAmount || 0),
     nonLumpSumAmount: Number(fbRaw?.nonLumpSumAmount || 0),
   }
-  const ngoaiTruong = Number(fb.externalFund || 0)
-
   const matrix = normalizeBudgetMatrix(outline.budgetMatrix)
   const chiKhoanSpCuoi = fb.lumpSumMode === 'FULL'
   const khoanTungPhan = fb.lumpSumMode === 'PARTIAL'
@@ -535,6 +529,33 @@ export function buildBm0202MergeData(outline: ProjectOutline): Record<string, st
   const kpKhongKhoan = khoanTungPhan
     ? Number(fb.nonLumpSumAmount || 0)
     : calcRowComputed(matrix.STATE_NON_LUMP).tong
+  const tong =
+    Number(outline.requestedBudget || 0) ||
+    Number(fb.stateBudget || 0) + Number(fb.nonStateBudget || 0)
+  return { fb, chiKhoanSpCuoi, khoanTungPhan, kpKhoan, kpKhongKhoan, tong }
+}
+
+/**
+ * Phần khoán / không khoán trong giá trị hợp đồng (BM-05.10).
+ * Kinh phí duyệt khác kinh phí đề xuất thì quy theo tỷ lệ, như dự toán hợp đồng.
+ * Thuyết minh không khai phần nào thì trả null.
+ */
+export function khoanChiTheoHopDong(outline: ProjectOutline, kpTheoHd: number) {
+  const { kpKhoan, kpKhongKhoan, tong } = docKhoanChi(outline)
+  if (!kpKhoan && !kpKhongKhoan) return null
+  const tyLe = tong > 0 ? kpTheoHd / tong : 1
+  const khoan = Math.min(kpTheoHd, Math.round(kpKhoan * tyLe))
+  return { khoan, khongKhoan: Math.min(kpTheoHd - khoan, Math.round(kpKhongKhoan * tyLe)) }
+}
+
+/**
+ * Xây map biến merge từ bản ghi thuyết minh.
+ * Các trường HTML chỉ đặt plain-text fallback; xuất DOCX nên dùng htmlBlocks.
+ */
+export function buildBm0202MergeData(outline: ProjectOutline): Record<string, string> {
+  const now = DateTime.now()
+  const { fb, chiKhoanSpCuoi, khoanTungPhan, kpKhoan, kpKhongKhoan, tong } = docKhoanChi(outline)
+  const ngoaiTruong = Number(fb.externalFund || 0)
 
   const pi: OutlinePrincipalInfo = outline.principalInfo || {}
   const host: OutlineHostOrganization = outline.hostOrganization || { name: '' }
@@ -549,8 +570,6 @@ export function buildBm0202MergeData(outline: ProjectOutline): Record<string, st
   )?.fullName
   const tenChuNhiem = inHoa(s(pi.fullName) || s(tenChuNhiemTuTv))
   const tenToChuc = inHoa(s(host.name) || s(outline.hostUnit))
-
-  const tong = Number(outline.requestedBudget || 0) || Number(fb.stateBudget || 0) + Number(fb.nonStateBudget || 0)
 
   const data: Record<string, string> = {
     ma_bieu_mau: 'BM-02.02',
