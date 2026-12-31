@@ -1,10 +1,14 @@
 import { test } from '@japa/runner'
 import testUtils from '@adonisjs/core/services/test_utils'
+import { DateTime } from 'luxon'
+import CallForProposal from '#models/call_for_proposal'
 import Idea from '#models/idea'
+import Notification from '#models/notification'
 import Permission from '#models/permission'
-import type ProjectOutline from '#models/project_outline'
+import ProjectOutline from '#models/project_outline'
 import ProjectOutlineMember from '#models/project_outline_member'
 import ProjectProposal from '#models/project_proposal'
+import ProposalRegistration from '#models/proposal_registration'
 import Role from '#models/role'
 import RolePermission from '#models/role_permission'
 import ScientificProfile from '#models/scientific_profile'
@@ -12,6 +16,7 @@ import User from '#models/user'
 import UserRoleAssignment from '#models/user_role_assignment'
 import { taskUserIds } from '#services/module56_common'
 import ProjectOutlineService from '#services/project_outline_service'
+import ProposalRegistrationReviewService from '#services/proposal_registration_review_service'
 
 async function taoUser(...quyen: string[]) {
   const ma = `U${process.hrtime.bigint()}`
@@ -58,37 +63,78 @@ async function taoDeXuat(ownerId: number, them: Partial<ProjectProposal> = {}) {
 test.group('19 mục ưu tiên demo khép kín', (group) => {
   group.each.setup(() => testUtils.db().withGlobalTransaction())
 
-  test('M2-MT-01: giảng viên được mời lưu nháp được, người khác bị chặn', async ({
+  test('M2-MT-01: chỉ mời được khi đề xuất đã duyệt và đã phân công', async ({
     client,
     assert,
   }) => {
-    const gv = await taoUser('project.view', 'project.create', 'project.update')
-    const khac = await taoUser('project.view', 'project.create', 'project.update')
-    const phong = await taoUser('idea.review', 'idea.approve')
+    const tacGia = await taoUser('project.view', 'project.create', 'project.update')
+    const chuNhiem = await taoUser('project.view', 'project.create', 'project.update')
+    const phong = await taoUser('idea.review', 'idea.approve', 'project.review')
     const idea = await Idea.create({
       code: `Y${process.hrtime.bigint()}`,
       title: 'Y tuong thu',
       summary: 'Tóm tắt',
       field: 'CNTT',
       suitableLevels: ['QT-I'],
-      ownerId: gv.user.id,
-      ownerName: gv.user.fullName,
+      ownerId: tacGia.user.id,
+      ownerName: tacGia.user.fullName,
       ownerUnit: 'Khoa CNTT',
       status: 'APPROVED_FOR_ORDER',
     })
-    const moi = await client.post(`/api/ideas/${idea.id}/invite-outline`).bearerToken(phong.token)
-    moi.assertStatus(200)
-    const url = `/api/project-outlines/${moi.body().data.outlineId}`
-    const luu = await client.put(url).bearerToken(gv.token).json({ title: 'Ten moi' })
-    luu.assertStatus(200)
-    const sai = await client.put(url).bearerToken(khac.token).json({ title: 'Sua trom' })
-    assert.equal(sai.status(), 403)
-  })
+    const deXuat = await taoDeXuat(tacGia.user.id, { sourceIdeaId: idea.id, status: 'DRAFT' })
+    const moi = () => client.post(`/api/ideas/${idea.id}/invite-outline`).bearerToken(phong.token)
+    const soBanNhap = async () =>
+      (await ProjectOutline.query().where('project_proposal_id', deXuat.id)).length
 
-  test('M2-MT-01: đề xuất thường đã duyệt vẫn chưa được soạn', async ({ assert }) => {
-    const { user } = await taoUser()
-    const thuong = await taoDeXuat(user.id, { canWriteOutline: true })
-    assert.isNotNull(ProjectOutlineService.assertEligibleProposal(thuong))
+    const chuaDuyet = await moi()
+    chuaDuyet.assertStatus(422)
+    assert.include(chuaDuyet.body().message, 'chưa được duyệt')
+    await deXuat.refresh()
+    assert.equal(deXuat.status, 'DRAFT')
+
+    await deXuat.merge({ status: 'HOP_LE' }).save()
+    const chuaPhanCong = await moi()
+    chuaPhanCong.assertStatus(422)
+    assert.include(chuaPhanCong.body().message, 'chưa phân công')
+    assert.equal(await soBanNhap(), 0)
+
+    // Người được phân công khác tác giả ý tưởng
+    const thongBao = await CallForProposal.create({
+      title: 'Thong bao thu',
+      periodKind: 'YEAR',
+      periodLabel: '2026',
+      deadlineAt: DateTime.now().plus({ days: 5 }),
+      levels: [],
+      attachmentUrls: [],
+      projectProcessTypeIds: [],
+      status: 'PUBLISHED',
+      createdBy: phong.user.id,
+    } as any)
+    await ProposalRegistration.create({
+      code: `D${process.hrtime.bigint()}`,
+      projectProposalId: deXuat.id,
+      callForProposalId: thongBao.id,
+      ownerId: chuNhiem.user.id,
+      ownerName: chuNhiem.user.fullName!,
+      ownerUnit: 'Khoa CNTT',
+      durationMonths: 12,
+      status: 'DKDT_DUOC_CHAP_THUAN',
+    })
+    const giao = await ProposalRegistrationReviewService.phanCong(phong.user, deXuat.id)
+    const link = `/projects/outlines/form/${giao.outlineId}`
+    await Notification.query().where('link', link).delete()
+    ;(await moi()).assertStatus(200)
+    assert.equal(await soBanNhap(), 1)
+    const tin = await Notification.query().where('link', link)
+    assert.deepEqual(
+      tin.map((t) => Number(t.userId)),
+      [Number(chuNhiem.user.id)]
+    )
+    const url = `/api/project-outlines/${giao.outlineId}`
+    const luu = await client.put(url).bearerToken(chuNhiem.token).json({ title: 'Ten moi' })
+    luu.assertStatus(200)
+    const sai = await client.put(url).bearerToken(tacGia.token).json({ title: 'Sua trom' })
+    sai.assertStatus(403)
   })
 
   test('TC-M6-004: thành viên nhiệm vụ nằm trong danh sách bị chặn', async ({ assert }) => {

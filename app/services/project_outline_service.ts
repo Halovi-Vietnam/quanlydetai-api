@@ -209,8 +209,6 @@ export default class ProjectOutlineService {
   /** Kiểm tra đề xuất đủ điều kiện soạn thuyết minh */
   static assertEligibleProposal(p: ProjectProposal) {
     if (p.catalogRegistrationStatus === 'DA_GIAO' && p.canWriteOutline) return null
-    // Ý tưởng được mời thẳng lập thuyết minh
-    if (p.status === 'APPROVED' && p.sourceIdeaId && p.canWriteOutline) return null
     if (p.status !== 'DUOC_CHON' || !p.canWriteOutline) {
       return 'Đề xuất chưa đủ điều kiện soạn thuyết minh.'
     }

@@ -5,8 +5,8 @@ import Idea, { type IdeaStatus } from '#models/idea'
 import IdeaComment from '#models/idea_comment'
 import Notification from '#models/notification'
 import ProjectOutline from '#models/project_outline'
+import ProjectProposal from '#models/project_proposal'
 import IdeaPermissionService from '#services/idea_permission_service'
-import IdeaToProposalService from '#services/idea_to_proposal_service'
 import ProjectOutlineService from '#services/project_outline_service'
 
 const VALID_KANBAN_STATUSES: IdeaStatus[] = [
@@ -32,7 +32,7 @@ const STATUS_LABELS: Record<IdeaStatus, string> = {
 /**
  * Controller mở rộng cho Module 2 (Ngân hàng ý tưởng):
  * - Xuất Excel danh mục đặt hàng
- * - Mời thuyết minh thẳng Module 4 (Phương án A)
+ * - Mời chủ nhiệm điền thuyết minh Module 4
  * - Chuyển trạng thái tự do trên Kanban/Pipeline
  * - Thread thảo luận (reply 1 cấp + thông báo chuông)
  */
@@ -76,14 +76,15 @@ export default class IdeaExtensionsController {
     const ideas = await query
 
     const rows = ideas.map((i, idx) => ({
-      STT: idx + 1,
+      'STT': idx + 1,
       'Mã ý tưởng': i.code,
       'Tên ý tưởng': i.title,
       'Lĩnh vực': i.field || '',
       'Tác giả': i.ownerName || '',
       'Đơn vị': i.ownerUnit || '',
       'Trạng thái': STATUS_LABELS[i.status] || i.status,
-      'Điểm HĐ': i.councilAvgWeightedScore != null ? Number(i.councilAvgWeightedScore).toFixed(2) : '',
+      'Điểm HĐ':
+        i.councilAvgWeightedScore != null ? Number(i.councilAvgWeightedScore).toFixed(2) : '',
       'Cấp phù hợp': Array.isArray(i.suitableLevels) ? i.suitableLevels.join(', ') : '',
       'Mã đề tài/đề xuất': i.linkedProjectId || '',
       'Ngày tạo': i.createdAt ? i.createdAt.toFormat('dd/MM/yyyy') : '',
@@ -94,7 +95,7 @@ export default class IdeaExtensionsController {
         ? rows
         : [
             {
-              STT: '',
+              'STT': '',
               'Mã ý tưởng': 'Không có dữ liệu phù hợp bộ lọc',
             },
           ]
@@ -128,8 +129,8 @@ export default class IdeaExtensionsController {
 
   /**
    * POST /api/ideas/:id/invite-outline
-   * Phương án A: Tự tạo/duyệt ProjectProposal + khởi tạo bản nháp ProjectOutline (Module 4)
-   * và bắn thông báo chuông mời chủ nhiệm điền thuyết minh.
+   * Mời chủ nhiệm đã được phân công vào điền thuyết minh Module 4.
+   * Không thay cho bước duyệt đề xuất và xác nhận phân công ở Module 3.
    */
   async inviteOutline({ auth, params, response }: HttpContext) {
     const user = auth.use('api').user!
@@ -155,9 +156,16 @@ export default class IdeaExtensionsController {
       })
     }
 
-    const { proposal } = await IdeaToProposalService.createDraftFromIdea(idea, user.id)
-    // Mời thẳng thuyết minh thì bỏ qua bước đăng ký, phân công nên phải mở quyền soạn tại đây
-    await proposal.merge({ status: 'APPROVED', canWriteOutline: true }).save()
+    const proposal = await ProjectProposal.query().where('source_idea_id', idea.id).first()
+    if (!proposal || ProjectOutlineService.assertEligibleProposal(proposal)) {
+      return response.unprocessableEntity({
+        success: false,
+        message:
+          proposal?.status === 'HOP_LE'
+            ? 'Đề xuất đã duyệt nhưng chưa phân công chủ nhiệm. Vào Xét duyệt đăng ký để xác nhận phân công trước khi mời.'
+            : 'Đề xuất của ý tưởng này chưa được duyệt. Cần duyệt đề xuất và phân công chủ nhiệm trước khi mời.',
+      })
+    }
 
     let outline = await ProjectOutline.query().where('project_proposal_id', proposal.id).first()
     let createdOutline = false
@@ -168,7 +176,8 @@ export default class IdeaExtensionsController {
 
     // Bắn thông báo chuông mời chủ nhiệm vào điền thuyết minh Module 4
     await Notification.create({
-      userId: idea.ownerId,
+      // Người được phân công có thể khác tác giả ý tưởng
+      userId: outline.ownerId,
       type: 'IDEA_STATUS_CHANGED',
       title: `Mời nộp thuyết minh cho ý tưởng ${idea.code}`,
       message: `Ý tưởng "${idea.title}" đã được mời lập thuyết minh (${outline.code}). Vui lòng hoàn thiện hồ sơ thuyết minh.`,
@@ -269,7 +278,10 @@ export default class IdeaExtensionsController {
    * - Chủ ý tưởng, Giảng viên/Cán bộ, Phòng KH, Hội đồng, Lãnh đạo, Admin: được phép.
    * - Sinh viên khác (roleLabel === 'Sinh viên' và không phải chủ ý tưởng): bị chặn.
    */
-  private canAccessComments(user: { id: number; role?: string; roleLabel?: string | null }, idea: Idea) {
+  private canAccessComments(
+    user: { id: number; role?: string; roleLabel?: string | null },
+    idea: Idea
+  ) {
     if (Number(idea.ownerId) === Number(user.id)) return true
     if (user.role === 'ADMIN') return true
     if ((user.roleLabel || '').trim().toLowerCase() === 'sinh viên') {
