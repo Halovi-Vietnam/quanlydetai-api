@@ -1,4 +1,5 @@
 import { BaseSeeder } from '@adonisjs/lucid/seeders'
+import { taiKhoanMau } from '#utils/seed_demo'
 import Notification from '#models/notification'
 
 /**
@@ -34,8 +35,11 @@ const notifications = [
 
 export default class NotificationSeeder extends BaseSeeder {
   async run() {
+    const idMau = await taiKhoanMau()
+    if (!idMau) return
     for (const row of notifications) {
-      await Notification.create(row)
+      const userId = idMau(row.userId)
+      await Notification.firstOrCreate({ userId, title: row.title }, { ...row, userId })
     }
   }
 }

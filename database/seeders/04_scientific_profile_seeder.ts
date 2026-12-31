@@ -1,4 +1,5 @@
 import { BaseSeeder } from '@adonisjs/lucid/seeders'
+import { taiKhoanMau } from '#utils/seed_demo'
 import { DateTime } from 'luxon'
 import ScientificProfile from '#models/scientific_profile'
 import ProfileLanguage from '#models/profile_language'
@@ -7,7 +8,7 @@ import ResearchOutputType from '#models/research_output_type'
 import ResearchOutputTypesSeeder from './09_research_output_types_seeder.js'
 
 /**
- * Seed 5 hồ sơ khoa học mẫu (user_id 2,4,5,6,7) với languages và publications.
+ * Seed 5 hồ sơ khoa học mẫu (tài khoản mẫu số 2,4,5,6,7) với languages và publications.
  */
 const USER_IDS = [6, 7, 2, 5, 4]
 const PROFILES = [
@@ -20,9 +21,11 @@ const PROFILES = [
 
 export default class ScientificProfileSeeder extends BaseSeeder {
   async run() {
+    const idMau = await taiKhoanMau()
+    if (!idMau) return
     const profileIds: number[] = []
     for (let i = 0; i < USER_IDS.length; i++) {
-      const userId = USER_IDS[i]
+      const userId = idMau(USER_IDS[i])
       const row = PROFILES[i]
       let p = await ScientificProfile.findBy('user_id', userId)
       if (!p) {

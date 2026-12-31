@@ -55,7 +55,9 @@ export default class extends BaseSeeder {
         description: 'Profile trường / Bên A (logo, tên, đại diện, MST…) cho BM.06 & branding',
       })
     } else {
-      row.value = payload
+      // Chỉ điền ô còn trống, không ghi đè thông tin trường đã nhập
+      const daNhap = Object.entries(JSON.parse(row.value || '{}')).filter(([, v]) => v)
+      row.value = JSON.stringify({ ...PROFILE, ...Object.fromEntries(daNhap) })
       row.description =
         row.description ||
         'Profile trường / Bên A (logo, tên, đại diện, MST…) cho BM.06 & branding'

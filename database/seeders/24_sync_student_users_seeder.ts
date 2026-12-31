@@ -6,12 +6,21 @@ import Role from '#models/role'
 
 /**
  * Đồng bộ danh sách sinh viên sang bảng users (hash mật khẩu 1 lần + bulk insert siêu nhanh).
- * Mật khẩu mặc định: 123456789
+ * Chỉ chạy khi có SEED_STUDENT_PASSWORD (mật khẩu ban đầu dùng chung), nên db:seed thường không tạo hàng nghìn tài khoản.
  * Chạy: node ace db:seed --files=database/seeders/24_sync_student_users_seeder.ts
  */
 export default class extends BaseSeeder {
   async run() {
-    const studentRole = await Role.findBy('code', 'SV')
+    const matKhau = process.env.SEED_STUDENT_PASSWORD
+    if (!matKhau) {
+      console.info('[24] Chưa đặt SEED_STUDENT_PASSWORD — bỏ qua tạo tài khoản sinh viên')
+      return
+    }
+    // Seeder 28 cấp quyền cho vai trò này sau
+    const studentRole = await Role.firstOrCreate(
+      { code: 'SV' },
+      { name: 'Sinh viên', status: 'ACTIVE' }
+    )
     const students = await Student.query().orderBy('id', 'asc')
 
     const existingRows = await db.from('users').select('email')
@@ -19,8 +28,8 @@ export default class extends BaseSeeder {
       existingRows.map((r: { email: string }) => String(r.email || '').trim().toLowerCase())
     )
 
-    // Hash mật khẩu '123456789' đúng 1 lần để tiết kiệm CPU cho hàng nghìn sinh viên
-    const hashedPassword = await hash.make('123456789')
+    // Hash mật khẩu đúng 1 lần để tiết kiệm CPU cho hàng nghìn sinh viên
+    const hashedPassword = await hash.make(matKhau)
     const now = new Date()
 
     const toInsert: Array<Record<string, unknown>> = []

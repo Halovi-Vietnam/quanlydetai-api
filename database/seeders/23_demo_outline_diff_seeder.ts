@@ -1,4 +1,5 @@
 import { BaseSeeder } from '@adonisjs/lucid/seeders'
+import { duocSeedDemo } from '#utils/seed_demo'
 import { DateTime } from 'luxon'
 import User from '#models/user'
 import ProjectProposal from '#models/project_proposal'
@@ -12,6 +13,7 @@ import ProjectOutlineVersion from '#models/project_outline_version'
  */
 export default class extends BaseSeeder {
   async run() {
+    if (!duocSeedDemo()) return
     const owner =
       (await User.query().where('role', 'NCV').first()) ||
       (await User.query().orderBy('id', 'asc').first())

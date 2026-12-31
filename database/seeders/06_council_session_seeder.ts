@@ -1,4 +1,5 @@
 import { BaseSeeder } from '@adonisjs/lucid/seeders'
+import { taiKhoanMau } from '#utils/seed_demo'
 import { DateTime } from 'luxon'
 import CouncilSession from '#models/council_session'
 import SessionMember from '#models/session_member'
@@ -12,6 +13,8 @@ import { calculateWeightedScore } from '#services/council_score_service'
  */
 export default class CouncilSessionSeeder extends BaseSeeder {
   async run() {
+    const idMau = await taiKhoanMau()
+    if (!idMau) return
     const existing = await CouncilSession.findBy('code', 'HDYT-2024-01')
     if (existing) return
 
@@ -22,7 +25,7 @@ export default class CouncilSessionSeeder extends BaseSeeder {
       meetingDate: null,
       location: 'Phòng họp A1',
       status: 'OPEN',
-      createdById: 2,
+      createdById: idMau(2),
       createdByName: 'Phòng Khoa học',
       memberCount: 0,
       ideaCount: 0,
@@ -39,7 +42,7 @@ export default class CouncilSessionSeeder extends BaseSeeder {
     for (const m of members) {
       await SessionMember.create({
         sessionId: session.id,
-        memberId: m.memberId,
+        memberId: idMau(m.memberId),
         memberName: m.memberName,
         memberEmail: null,
         roleInCouncil: m.roleInCouncil,
@@ -82,7 +85,7 @@ export default class CouncilSessionSeeder extends BaseSeeder {
       await IdeaCouncilScore.create({
         sessionId: session.id,
         ideaId: idea3.id,
-        councilMemberId: 1,
+        councilMemberId: idMau(1),
         councilMemberName: 'PGS.TS Nguyễn Văn A',
         councilRole: 'CHU_TICH',
         noveltyScore: 8,
@@ -96,7 +99,7 @@ export default class CouncilSessionSeeder extends BaseSeeder {
       await IdeaCouncilScore.create({
         sessionId: session.id,
         ideaId: idea3.id,
-        councilMemberId: 4,
+        councilMemberId: idMau(4),
         councilMemberName: 'PGS.TS Lê Văn C',
         councilRole: 'PHAN_BIEN',
         noveltyScore: 7,

@@ -17,10 +17,12 @@ function inferType(name: string): 'UNIVERSITY' | 'BOARD' | 'OFFICE' | 'FACULTY' 
 /**
  * Seed danh mục đơn vị từ file prompts/danhsach-don-vi.txt.
  * Format: code,tên (mỗi dòng).
- * Xóa dữ liệu cũ trước khi seed mới.
+ * Bảng đã có dữ liệu thì bỏ qua: xóa đơn vị sẽ làm user, sinh viên, hồ sơ mất liên kết (FK SET NULL).
  */
 export default class DepartmentSeeder extends BaseSeeder {
   async run() {
+    if (await Department.first()) return
+
     const filePath = path.join(process.cwd(), 'prompts', 'danhsach-don-vi.txt')
     const content = fs.readFileSync(filePath, 'utf-8')
     const lines = content
@@ -42,7 +44,6 @@ export default class DepartmentSeeder extends BaseSeeder {
       })
     }
 
-    await Department.query().delete()
     for (let i = 0; i < rows.length; i++) {
       await Department.create({
         code: rows[i].code,

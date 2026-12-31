@@ -1,4 +1,5 @@
 import { BaseSeeder } from '@adonisjs/lucid/seeders'
+import { duocSeedDemo } from '#utils/seed_demo'
 import User from '#models/user'
 import Idea from '#models/idea'
 import IdeaComment from '#models/idea_comment'
@@ -10,11 +11,13 @@ import IdeaComment from '#models/idea_comment'
  */
 export default class extends BaseSeeder {
   async run() {
+    if (!duocSeedDemo()) return
     const studentUser =
       (await User.query().where('role_label', 'Sinh viên').orderBy('id', 'asc').first()) ||
       (await User.findBy('email', 'tuananhchevai00@gmail.com'))
     if (!studentUser) {
-      throw new Error('Không tìm thấy tài khoản sinh viên. Hãy chạy 24_sync_student_users_seeder trước.')
+      console.warn('[25] Chưa có tài khoản sinh viên (24_sync_student_users_seeder) — bỏ qua')
+      return
     }
 
     const adminUser =

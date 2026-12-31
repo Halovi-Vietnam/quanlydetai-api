@@ -1,4 +1,5 @@
 import { BaseSeeder } from '@adonisjs/lucid/seeders'
+import { taiKhoanMau } from '#utils/seed_demo'
 import ProjectProposal from '#models/project_proposal'
 
 /**
@@ -192,10 +193,12 @@ const proposals = [
 
 export default class ProjectProposalSeeder extends BaseSeeder {
   async run() {
+    const idMau = await taiKhoanMau()
+    if (!idMau) return
     for (const row of proposals) {
       const exists = await ProjectProposal.findBy('code', row.code)
       if (!exists) {
-        await ProjectProposal.create(row)
+        await ProjectProposal.create({ ...row, ownerId: idMau(row.ownerId) })
       }
     }
   }

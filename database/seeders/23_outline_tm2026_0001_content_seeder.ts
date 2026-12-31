@@ -1,4 +1,5 @@
 import { BaseSeeder } from '@adonisjs/lucid/seeders'
+import { duocSeedDemo } from '#utils/seed_demo'
 import { DateTime } from 'luxon'
 import ProjectOutline from '#models/project_outline'
 import ProjectProcessType from '#models/project_process_type'
@@ -13,6 +14,7 @@ const OUTLINE_CODE = 'TM-2026-0001'
  */
 export default class extends BaseSeeder {
   async run() {
+    if (!duocSeedDemo()) return
     const outline = await ProjectOutline.query()
       .where('code', OUTLINE_CODE)
       .preload('members')

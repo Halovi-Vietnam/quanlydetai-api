@@ -1,4 +1,5 @@
 import { BaseSeeder } from '@adonisjs/lucid/seeders'
+import { duocSeedDemo } from '#utils/seed_demo'
 import { DateTime } from 'luxon'
 import User from '#models/user'
 import ScientificProfile from '#models/scientific_profile'
@@ -31,6 +32,7 @@ const OWNER_EMAIL_CANDIDATES = [
  */
 export default class extends BaseSeeder {
   async run() {
+    if (!duocSeedDemo()) return
     let owner: User | null = null
     let profile: ScientificProfile | null = null
 
@@ -250,6 +252,10 @@ export default class extends BaseSeeder {
     const payload = {
       projectProposalId: proposal.id,
       code: OUTLINE_CODE,
+      ownerId: proposal.ownerId,
+      ownerName: proposal.ownerName,
+      ownerEmail: proposal.ownerEmail,
+      ownerUnit: proposal.ownerUnit,
       status: 'THUYETMINH_DRAFT' as const,
       title:
         'Nghiên cứu xây dựng hệ thống hỗ trợ đánh giá năng lực số của giáo viên phổ thông dựa trên trí tuệ nhân tạo',

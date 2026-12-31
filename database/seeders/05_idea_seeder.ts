@@ -1,10 +1,11 @@
 import { BaseSeeder } from '@adonisjs/lucid/seeders'
+import { taiKhoanMau } from '#utils/seed_demo'
 import { DateTime } from 'luxon'
 import Idea from '#models/idea'
 
 /**
  * Seed 8 ý tưởng mẫu với các trạng thái khác nhau (theo prompt 05-ideas).
- * owner_id 6 = NCV, 7 = CNDT (từ user_seeder).
+ * ownerId là số thứ tự tài khoản mẫu: 6 = NCV, 7 = CNDT.
  */
 const ideas = [
   { code: 'YT-2024-001', title: 'Ứng dụng AI trong chẩn đoán y tế', summary: 'Nghiên cứu và phát triển hệ thống AI hỗ trợ chẩn đoán bệnh lý hình ảnh.', field: 'Y học', suitableLevels: ['BO_GDDT', 'NHA_NUOC'], ownerId: 6, ownerName: 'Nguyễn Văn A', ownerUnit: 'Khoa CNTT', status: 'SUBMITTED' as const },
@@ -19,10 +20,12 @@ const ideas = [
 
 export default class IdeaSeeder extends BaseSeeder {
   async run() {
+    const idMau = await taiKhoanMau()
+    if (!idMau) return
     for (const row of ideas) {
       const exists = await Idea.findBy('code', row.code)
       if (!exists) {
-        await Idea.create(row)
+        await Idea.create({ ...row, ownerId: idMau(row.ownerId) })
       }
     }
   }

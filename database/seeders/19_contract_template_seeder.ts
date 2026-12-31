@@ -169,6 +169,14 @@ export default class extends BaseSeeder {
     })
   }
 
+  /** Mẫu do người dùng tải lên, hoặc đã đúng bản trong resources, thì chạy lại seeder không ghi đè */
+  private async nenGiuNguyen(row: ContractTemplate, source: string, fileName: string, dir: string) {
+    const file = await fs.stat(path.join(dir, row.storedFileName || '')).catch(() => null)
+    if (!file?.isFile()) return false
+    if (row.uploadedBy) return true
+    return row.fileName === fileName && file.size === (await fs.stat(source)).size
+  }
+
   private async seedFile(input: {
     code: string
     name: string
@@ -196,6 +204,12 @@ export default class extends BaseSeeder {
     }
 
     const dir = await resolveContractTemplateDir()
+    const existing = await ContractTemplate.query().where('code', input.code).first()
+    if (existing && (await this.nenGiuNguyen(existing, input.source, input.fileName, dir))) {
+      console.info(`[19_contract_template] Giữ nguyên ${input.code}`)
+      return
+    }
+
     const stored = `${Date.now()}-${randomUUID()}.docx`
     const dest = path.join(dir, stored)
     await fs.copyFile(input.source, dest)
@@ -217,7 +231,6 @@ export default class extends BaseSeeder {
           } as any)
         : undefined
 
-    const existing = await ContractTemplate.query().where('code', input.code).first()
     // QĐ / HĐ chuẩn: cập nhật lại file + kích hoạt mặc định khi forceUpdate.
     if (existing && (input.forceUpdate || input.templateType === 'QUYET_DINH')) {
       existing.name = input.name

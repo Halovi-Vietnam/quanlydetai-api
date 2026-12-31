@@ -213,13 +213,12 @@ function toSlugCode(name: string): string {
 
 /**
  * Seed danh mục chuyên ngành (danh sách đã clean).
- * - XÓA TOÀN BỘ dữ liệu cũ rồi nạp lại đúng theo NAMES (đồng bộ tuyệt đối).
+ * - Bảng đã có dữ liệu thì bỏ qua: xóa chuyên ngành sẽ làm hồ sơ mất liên kết (FK SET NULL).
  * - Code tự sinh từ tên (slug không dấu); nếu trùng thì thêm hậu tố _2, _3...
  */
 export default class SpecializationSeeder extends BaseSeeder {
   async run() {
-    // Xóa sạch dữ liệu cũ để đồng bộ đúng danh sách mới
-    await Specialization.query().delete()
+    if (await Specialization.first()) return
 
     const usedCodes = new Map<string, number>()
 
