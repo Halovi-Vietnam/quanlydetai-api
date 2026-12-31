@@ -13,6 +13,7 @@
 
 import 'reflect-metadata'
 import { Ignitor, prettyPrintError } from '@adonisjs/core'
+import { Validator } from 'jsonschema'
 
 /**
  * URL to the application root. AdonisJS need it to resolve
@@ -29,6 +30,16 @@ const IMPORTER = (filePath: string) => {
     return import(new URL(filePath, APP_ROOT).href)
   }
   return import(filePath)
+}
+
+/**
+ * @adonisjs/ace kiểm tra metadata lệnh bằng jsonschema 1.5.0 mà không truyền "base".
+ * Trên Node 24.21 thư viện tự ghép base thành "/undefined" rồi báo Invalid URL,
+ * làm hỏng mọi lệnh trong ./commands. Truyền sẵn một base tuyệt đối là đủ.
+ */
+const validateGoc = Validator.prototype.validate
+Validator.prototype.validate = function (instance, schema, options, ctx) {
+  return validateGoc.call(this, instance, schema, { base: 'http://ace.local/', ...options }, ctx)
 }
 
 new Ignitor(APP_ROOT, { importer: IMPORTER })
