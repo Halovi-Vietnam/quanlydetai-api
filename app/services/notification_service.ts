@@ -157,7 +157,7 @@ export default class NotificationService {
     userId: number,
     ideaCode: string,
     newStatus: string,
-    ideaId: number,
+    _ideaId: number,
     _proposalId?: number,
     ideaTitle?: string,
   ) {
@@ -169,10 +169,8 @@ export default class NotificationService {
       REJECTED: 'đã bị từ chối',
     }
     const statusLabel = statusLabels[newStatus] ?? newStatus
-    const laSoLoai = newStatus === 'APPROVED_INTERNAL'
     const laDeXuatDatHang = newStatus === 'PROPOSED_FOR_ORDER'
     const laPheDuyet = newStatus === 'APPROVED_FOR_ORDER'
-    const veYTuongCuaToi = laSoLoai || laDeXuatDatHang || laPheDuyet
     const tenYTuong = (ideaTitle || ideaCode).trim()
 
     await this.push(userId, {
@@ -187,8 +185,8 @@ export default class NotificationService {
         : laDeXuatDatHang
           ? `Ý tưởng ${ideaCode} của bạn đã được đề xuất đặt hàng, chờ lãnh đạo phê duyệt.`
           : `Ý tưởng ${ideaCode} của bạn ${statusLabel}.`,
-      // Sơ loại, đề xuất đặt hàng, phê duyệt: tác giả xem trên danh sách ý tưởng của mình.
-      link: veYTuongCuaToi ? '/ideas/my' : `/ideas/${ideaId}`,
+      // Không có trang /ideas/:id, tác giả xem trên danh sách ý tưởng của mình
+      link: '/ideas/my',
     })
   }
 

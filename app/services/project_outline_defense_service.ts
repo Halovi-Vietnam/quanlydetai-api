@@ -588,7 +588,7 @@ export default class ProjectOutlineDefenseService {
           type: 'PROJECT_UPDATE',
           title: 'Hủy phiên thẩm định thuyết minh',
           message: reason,
-          link: `/projects/defenses`,
+          link: '/projects/defenses/my-tasks',
         })
       }
     }
