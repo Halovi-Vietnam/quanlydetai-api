@@ -9,6 +9,7 @@ import RolePermission from '#models/role_permission'
 import UserRoleAssignment from '#models/user_role_assignment'
 import ProjectProposal from '#models/project_proposal'
 import ProjectOutline from '#models/project_outline'
+import Idea from '#models/idea'
 import ProjectOutlineDefenseSession from '#models/project_outline_defense_session'
 import ProjectOutlineDefenseMember from '#models/project_outline_defense_member'
 import ProjectOutlineDefenseSessionOutline from '#models/project_outline_defense_session_outline'
@@ -388,5 +389,38 @@ test.group('Module 4 — thẩm định thuyết minh', (group) => {
     assert.deepEqual(sauChot.trungBinh, [82.5, 82.5])
     const nguCanh = await lay(`project-outlines/${outline.id}/revision-context`, phanBien2.token)
     assert.equal(nguCanh.finalScore, 82.5)
+  })
+
+  test('Tác giả xem được lý do ý tưởng bị từ chối, người khác không thấy ý tưởng đó', async ({
+    client,
+    assert,
+  }) => {
+    const tacGia = await taoUser()
+    const nguoiKhac = await taoUser()
+    const idea = await Idea.create({
+      code: `YT-ST-${++seq}`,
+      title: 'Ý tưởng',
+      summary: 'Tóm tắt',
+      field: 'CNTT',
+      suitableLevels: ['QT-I'],
+      ownerId: tacGia.user.id,
+      ownerName: tacGia.user.fullName,
+      ownerUnit: 'Khoa Toán - Tin',
+      status: 'REJECTED',
+      priority: 'MEDIUM',
+      rejectedStage: 'PHONG_KH_SO_LOAI',
+      rejectedReason: 'Trùng đề tài đã có',
+      rejectedAt: DateTime.now(),
+    } as any)
+    const cuaToi = async (token: string) => {
+      const res = await client.get('/api/ideas/my').bearerToken(token)
+      res.assertStatus(200)
+      return res.body().data
+    }
+    const [dong] = await cuaToi(tacGia.token)
+    assert.equal(dong.id, idea.id)
+    assert.equal(dong.rejectedStage, 'PHONG_KH_SO_LOAI')
+    assert.equal(dong.rejectedReason, 'Trùng đề tài đã có')
+    assert.lengthOf(await cuaToi(nguoiKhac.token), 0)
   })
 })
