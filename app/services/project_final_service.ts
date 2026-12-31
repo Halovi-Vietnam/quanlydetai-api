@@ -247,21 +247,23 @@ export default class ProjectFinalService {
 
   /**
    * Tổng hợp phiếu ĐGCK — PKH (contract_manage) hoặc Thư ký HĐ.
+   * Quản trị chỉ thấy biên bản mở lại được, không kèm danh sách và kết luận thành viên.
    * Menu «Theo dõi phiếu ĐGCK».
    */
   static async listEvalSheetTracking(userId: number) {
     const isPkh = await hasPerm(userId, 'project.contract_manage')
+    const laQuanTri = await this.laQuanTri(userId)
     const allCases = await ProjectFinalCase.query().orderBy('id', 'desc').limit(800)
-    const visible = allCases.filter((c) => {
-      const members = c.councilMembers || []
-      if (!members.length) return false
-      if (isPkh) return true
-      return members.some(
+    const xemDayDu = (c: ProjectFinalCase) =>
+      isPkh ||
+      (c.councilMembers || []).some(
         (m) =>
           Number((m as any).userId ?? (m as any).user_id) === Number(userId) &&
           String((m as any).role || '') === 'THU_KY'
       )
-    })
+    const visible = allCases.filter(
+      (c) => !!c.councilMembers?.length && (xemDayDu(c) || (laQuanTri && c.minutesLocked))
+    )
     if (!visible.length) return []
 
     const outlineIds = visible.map((c) => c.projectOutlineId)
@@ -289,6 +291,9 @@ export default class ProjectFinalService {
       .map((c) => {
         const outline = byOutline.get(c.projectOutlineId)
         if (!outline) return null
+        const canReopenMinutes = laQuanTri && this.moLaiDuocBienBan(c, outline)
+        const dayDu = xemDayDu(c)
+        if (!dayDu && !canReopenMinutes) return null
         const membersRaw = c.councilMembers || []
         const sheetList = sheetsByOutline.get(c.projectOutlineId) || []
         const sheetByUser = new Map(sheetList.map((s) => [Number(s.userId), s]))
@@ -338,7 +343,8 @@ export default class ProjectFinalService {
           duPhieu: memberCount > 0 && pendingCount === 0,
           myRole,
           isPkhViewer: isPkh,
-          members,
+          canReopenMinutes,
+          members: dayDu ? members : [],
           detailPath: `/projects/final-eval/tracking/${outline.id}`,
         }
       })
@@ -964,18 +970,14 @@ export default class ProjectFinalService {
     return this.show(outline.id, userId)
   }
 
-  /**
-   * ADMIN mở lại biên bản đã khóa và kéo nhiệm vụ về bước họp,
-   * chỉ khi quyết toán / giải trình chưa được nộp.
-   */
-  static async reopenMinutes(outlineId: number, userId: number, reason: string) {
-    const note = String(reason || '').trim()
-    if (note.length < 5) throw new Error('REASON_REQUIRED')
-    const roles = await PermissionService.getUserRoles(userId)
-    if (!roles.includes('ADMIN') && !roles.includes('SUPER_ADMIN')) throw new Error('FORBIDDEN')
-    const outline = await loadOutline(outlineId)
-    const row = await this.ensure(outline.id)
-    const duoc = canReopenFinalMinutes({
+  /** Vai Quản trị trong ma trận là SYSTEM_ADMIN, nhận theo quyền như mở khóa biên bản BM.05b */
+  private static async laQuanTri(userId: number) {
+    if (await hasPerm(userId, 'system_config.update')) return true
+    return (await PermissionService.getUserRoles(userId)).includes('ADMIN')
+  }
+
+  private static moLaiDuocBienBan(row: ProjectFinalCase, outline: ProjectOutline) {
+    return canReopenFinalMinutes({
       minutesLocked: !!row.minutesLocked,
       executionStatus: outline.executionStatus,
       settlementStatus: row.settlementStatus,
@@ -983,7 +985,19 @@ export default class ProjectFinalService {
       settlementFileCount: (row.settlementFiles || []).length,
       explanationStatus: row.explanationStatus,
     })
-    if (!duoc) throw new Error('MINUTES_REOPEN_BLOCKED')
+  }
+
+  /**
+   * ADMIN mở lại biên bản đã khóa và kéo nhiệm vụ về bước họp,
+   * chỉ khi quyết toán / giải trình chưa được nộp.
+   */
+  static async reopenMinutes(outlineId: number, userId: number, reason: string) {
+    const note = String(reason || '').trim()
+    if (note.length < 5) throw new Error('REASON_REQUIRED')
+    if (!(await this.laQuanTri(userId))) throw new Error('FORBIDDEN')
+    const outline = await loadOutline(outlineId)
+    const row = await this.ensure(outline.id)
+    if (!this.moLaiDuocBienBan(row, outline)) throw new Error('MINUTES_REOPEN_BLOCKED')
 
     const truoc = {
       executionStatus: outline.executionStatus,
@@ -1027,7 +1041,8 @@ export default class ProjectFinalService {
       oldData: truoc,
       newData: { executionStatus: 'DGCK_HOP_HD', reason: note },
     })
-    return this.show(outline.id, userId)
+    // Không trả hồ sơ: SYSTEM_ADMIN không có quyền xem nội dung đánh giá
+    return { outlineId: outline.id, executionStatus: outline.executionStatus }
   }
 
   static async decideFail(outlineId: number, userId: number, retry: boolean) {
