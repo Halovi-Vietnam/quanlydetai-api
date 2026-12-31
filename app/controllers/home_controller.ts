@@ -26,7 +26,7 @@ const IDEA_STATUS_LABELS: Record<string, string> = {
 const PROPOSAL_STATUS_LABELS: Record<string, string> = {
   DRAFT: 'Nháp',
   SUBMITTED: 'Chờ duyệt',
-  CHO_PKH: 'Chờ BGH',
+  CHO_PKH: 'Chờ PKH',
   APPROVED: 'Đang thực hiện',
   REJECTED: 'Không phê duyệt',
   WITHDRAWN: 'Đã rút',
@@ -105,14 +105,10 @@ export default class HomeController {
     }> = []
 
     if (hasPhongKH) {
-      const laBgh = await PermissionService.laBghDuyetDeXuat(user.id)
       const [proposalsPendingRow, ideasPendingRow, projectsManagingRow, registrationRow] =
         await Promise.all([
-          // BGH chỉ xử lý được hồ sơ Khoa đã duyệt
-          ProjectProposal.query()
-            .where('status', laBgh ? 'CHO_PKH' : 'SUBMITTED')
-            .count('*', 'total')
-            .first(),
+          // PKH chỉ xử lý được hồ sơ Khoa đã duyệt
+          ProjectProposal.query().where('status', 'CHO_PKH').count('*', 'total').first(),
           Idea.query().where('status', 'SUBMITTED').count('*', 'total').first(),
           ProjectProposal.query().where('status', 'APPROVED').count('*', 'total').first(),
           CouncilSession.query().where('status', 'OPEN').count('*', 'total').first(),
@@ -326,7 +322,10 @@ export default class HomeController {
 
     if (coDuyet) {
       const ideasPending = await Idea.query().where('status', 'SUBMITTED').limit(5)
-      const proposalsPending = (await PermissionService.laBghDuyetDeXuat(user.id))
+      const proposalsPending = (await PermissionService.userHasPermission(
+        user.id,
+        'project.review'
+      ))
         ? await ProjectProposal.query().where('status', 'CHO_PKH').limit(3)
         : []
       const sessionsOpen = coChamHoiDong ? await layPhienDangCham() : []
@@ -346,7 +345,7 @@ export default class HomeController {
         ...proposalsPending.slice(0, 1).map((p) => ({
           id: `task-proposal-${p.id}`,
           type: 'DUYET_DE_XUAT',
-          title: `Duyệt đề xuất: ${p.title}`,
+          title: `Thẩm tra đề xuất: ${p.title}`,
           description: `Từ ${p.ownerName}`,
           relatedModule: 'PROJECT' as const,
           dueDate: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19) + 'Z',
@@ -643,7 +642,7 @@ export default class HomeController {
   async delayedProjects({ auth, response }: HttpContext) {
     const user = auth.use('api').user!
     const hasPerm = await PermissionService.userHasPermission(user.id, 'project.review') ||
-      await PermissionService.userHasPermission(user.id, 'project.view')
+      await PermissionService.userHasPermission(user.id, 'project.outline_approve')
     if (!hasPerm) {
       return response.forbidden({ success: false, message: 'Chỉ người có quyền quản lý đề tài được xem.' })
     }

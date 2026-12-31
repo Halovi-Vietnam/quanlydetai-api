@@ -121,6 +121,7 @@ export default class PermissionService {
     { code: 'idea.submit', name: 'Gửi ý tưởng', module: 'idea', action: 'submit' },
     { code: 'idea.delete', name: 'Xóa ý tưởng', module: 'idea', action: 'delete' },
     // US-03-01 — Thông báo tuyển chọn (CFP)
+    { code: 'council.propose_order', name: 'Trình BGH đặt hàng ý tưởng', module: 'council', action: 'propose_order' },
     { code: 'cfp.view', name: 'Xem thông báo tuyển chọn', module: 'cfp', action: 'view' },
     { code: 'cfp.create', name: 'Tạo thông báo tuyển chọn', module: 'cfp', action: 'create' },
     { code: 'cfp.update', name: 'Sửa thông báo tuyển chọn', module: 'cfp', action: 'update' },
@@ -407,23 +408,16 @@ export default class PermissionService {
   }
 
   /**
-   * BGH duyệt đề xuất sau khi Khoa xác nhận.
+   * BGH xem danh sách đề xuất toàn trường; thẩm tra là việc của PKH (ma trận phân quyền STT 14).
    * PKH và Trưởng đơn vị có thể được gán kèm project.approve nên phải loại ra.
    */
-  static async laBghDuyetDeXuat(userId: number): Promise<boolean> {
+  static async laBghXemDeXuat(userId: number): Promise<boolean> {
     const perms = await this.getUserPermissions(userId)
     if (perms.includes('*')) return true
     return (
       perms.includes('project.approve') &&
       !this.QUYEN_KHONG_PHAI_BGH.some((code) => perms.includes(code))
     )
-  }
-
-  /** Người nhận thông báo đề xuất chờ BGH (không gồm SUPER_ADMIN). */
-  static async layIdBghDuyetDeXuat(): Promise<number[]> {
-    const ids = await this.getUserIdsWithPermission('project.approve')
-    const loaiTru = new Set(await this.getUserIdsWithAnyPermission([...this.QUYEN_KHONG_PHAI_BGH]))
-    return ids.filter((id) => !loaiTru.has(id))
   }
 
   private static readonly QUYEN_KHONG_PHAI_BGH = [

@@ -13,7 +13,8 @@ import User from '#models/user'
 import UserRoleAssignment from '#models/user_role_assignment'
 
 /**
- * M3-KH-04: Khoa duyệt → Chờ BGH (mã CHO_PKH) → BGH xử lý, PKH chỉ xem.
+ * M3-KH-04: Khoa duyệt → Chờ PKH (mã CHO_PKH) → PKH thẩm tra, BGH chỉ xem
+ * (ma trận phân quyền STT 14; M3-PK-01, 02, 04, 09, 10, 11 và M3-PQ-07).
  * Mọi dữ liệu nằm trong transaction và được rollback sau từng test.
  */
 type VaiTro = 'gv' | 'khoa' | 'khoaKhac' | 'pkh' | 'pkhKiemApprove' | 'bgh'
@@ -132,7 +133,7 @@ const nguoiNhan = async (d: DuLieu, tieuDe: string) => {
   return rows.map((r) => Number(r.userId))
 }
 
-test.group('M3-KH-04 — BGH duyệt đề xuất sau Khoa', (group) => {
+test.group('M3-KH-04 — PKH thẩm tra đề xuất sau Khoa', (group) => {
   group.each.setup(() => testUtils.db().withGlobalTransaction())
 
   test('GV gửi: sang Chờ Khoa, chỉ báo Khoa cùng đơn vị, chưa báo PKH hay BGH', async ({
@@ -144,16 +145,15 @@ test.group('M3-KH-04 — BGH duyệt đề xuất sau Khoa', (group) => {
     res.assertStatus(200)
     assert.equal(res.body().data.status, 'SUBMITTED')
     assert.deepEqual(await nguoiNhan(d, 'Đề xuất mới chờ Khoa xác nhận'), [Number(d.users.khoa.id)])
-    assert.deepEqual(await nguoiNhan(d, 'Đề xuất chờ PKH kiểm tra'), [])
-    assert.deepEqual(await nguoiNhan(d, 'Đề xuất chờ BGH duyệt'), [])
+    assert.deepEqual(await nguoiNhan(d, 'Đề xuất chờ PKH thẩm tra'), [])
   })
 
   test('Khoa chưa duyệt: BGH và PKH đều chưa xử lý được', async ({ client, assert }) => {
     const d = await taoDuLieu()
     await goi(client, d, 'gv', 'submit')
     for (const [hanhDong, body] of HANH_DONG) {
-      assert.equal(await maHttp(client, d, 'bgh', hanhDong, body), 400)
-      assert.equal(await maHttp(client, d, 'pkh', hanhDong, body), 403)
+      assert.equal(await maHttp(client, d, 'pkh', hanhDong, body), 400)
+      assert.equal(await maHttp(client, d, 'bgh', hanhDong, body), 403)
     }
     await d.deXuat.refresh()
     assert.equal(d.deXuat.status, 'SUBMITTED')
@@ -168,44 +168,46 @@ test.group('M3-KH-04 — BGH duyệt đề xuất sau Khoa', (group) => {
     assert.equal(d.deXuat.status, 'SUBMITTED')
   })
 
-  test('Khoa duyệt: báo đúng BGH, chủ nhiệm thấy chờ BGH', async ({ client, assert }) => {
+  test('Khoa duyệt: báo đúng PKH, chủ nhiệm thấy chờ PKH thẩm tra', async ({ client, assert }) => {
     const d = await taoDuLieu()
     await goi(client, d, 'gv', 'submit')
     const res = await khoaDuyet(client, d)
     res.assertStatus(200)
     assert.equal(res.body().data.status, 'CHO_PKH')
-    assert.deepEqual(await nguoiNhan(d, 'Đề xuất chờ BGH duyệt'), [Number(d.users.bgh.id)])
-    assert.deepEqual(await nguoiNhan(d, 'Đề xuất chờ PKH kiểm tra'), [])
+    assert.sameMembers(await nguoiNhan(d, 'Đề xuất chờ PKH thẩm tra'), [
+      Number(d.users.pkh.id),
+      Number(d.users.pkhKiemApprove.id),
+    ])
     const cuaGv = await Notification.query()
       .where('user_id', d.users.gv.id)
       .where('title', `Đề xuất ${d.deXuat.code}`)
       .firstOrFail()
-    assert.include(cuaGv.message, 'chờ BGH')
+    assert.include(cuaGv.message, 'chờ Phòng KH thẩm tra')
 
     const home = await client.get('/api/home/my-projects').bearerToken(d.tokens.gv)
     home.assertStatus(200)
-    assert.equal(home.body().data[0].status, 'Chờ BGH')
+    assert.equal(home.body().data[0].status, 'Chờ PKH')
   })
 
   for (const [hanhDong, body, trangThai] of HANH_DONG) {
-    test(`${hanhDong}: chỉ BGH làm được → ${trangThai}`, async ({ client, assert }) => {
+    test(`${hanhDong}: chỉ PKH làm được → ${trangThai}`, async ({ client, assert }) => {
       const d = await taoDuLieu()
       await goi(client, d, 'gv', 'submit')
       await khoaDuyet(client, d)
-      for (const vaiTro of ['gv', 'khoa', 'khoaKhac', 'pkh', 'pkhKiemApprove'] as VaiTro[]) {
+      for (const vaiTro of ['gv', 'khoa', 'khoaKhac', 'bgh'] as VaiTro[]) {
         assert.equal(await maHttp(client, d, vaiTro, hanhDong, body), 403, vaiTro)
       }
       await d.deXuat.refresh()
       assert.equal(d.deXuat.status, 'CHO_PKH')
 
-      const res = await goi(client, d, 'bgh', hanhDong, body)
+      const res = await goi(client, d, 'pkh', hanhDong, body)
       res.assertStatus(200)
       assert.equal(res.body().data.status, trangThai)
       const lichSu = await ProjectProposalAudit.query()
         .where('project_proposal_id', d.deXuat.id)
         .orderBy('id', 'desc')
         .firstOrFail()
-      assert.match(lichSu.action, /^BGH_/)
+      assert.match(lichSu.action, /^PKH_/)
       assert.equal(lichSu.toStatus, trangThai)
     })
   }
@@ -214,18 +216,34 @@ test.group('M3-KH-04 — BGH duyệt đề xuất sau Khoa', (group) => {
     const d = await taoDuLieu()
     await goi(client, d, 'gv', 'submit')
     await khoaDuyet(client, d)
-    assert.equal(await maHttp(client, d, 'bgh', 'reject-by-pkh'), 422)
+    assert.equal(await maHttp(client, d, 'pkh', 'reject-by-pkh'), 422)
   })
 
-  test('GV gửi lại sau bổ sung: quay về Chờ BGH và báo BGH', async ({ client, assert }) => {
+  test('GV gửi lại sau bổ sung: quay về Chờ PKH và báo PKH', async ({ client, assert }) => {
     const d = await taoDuLieu()
     await goi(client, d, 'gv', 'submit')
     await khoaDuyet(client, d)
-    await goi(client, d, 'bgh', 'request-supplement', { note: 'Bổ sung' })
+    await goi(client, d, 'pkh', 'request-supplement', { note: 'Bổ sung' })
     const res = await goi(client, d, 'gv', 'resubmit-to-pkh')
     res.assertStatus(200)
     assert.equal(res.body().data.status, 'CHO_PKH')
-    assert.lengthOf(await nguoiNhan(d, 'Đề xuất chờ BGH duyệt'), 2)
+    // Hai tài khoản PKH, mỗi người nhận lúc Khoa duyệt và lúc gửi lại
+    assert.lengthOf(await nguoiNhan(d, 'Đề xuất chờ PKH thẩm tra'), 4)
+  })
+
+  test('Gia hạn điều chỉnh: thông báo ghi hạn theo giờ Việt Nam', async ({ client, assert }) => {
+    const d = await taoDuLieu()
+    await d.deXuat.merge({ status: 'DIEU_CHINH' }).save()
+    // 16:59 UTC là 23:59 ở Việt Nam
+    const res = await goi(client, d, 'pkh', 'extend-adjustment', {
+      dueAt: '2027-01-20T16:59:59.000Z',
+    })
+    res.assertStatus(200)
+    const tin = await Notification.query()
+      .where('user_id', d.deXuat.ownerId)
+      .where('title', 'Đã gia hạn điều chỉnh đề xuất')
+      .firstOrFail()
+    assert.include(tin.message, '23:59 20/01/2027')
   })
 
   test('Danh sách: BGH và PKH xem được theo bộ lọc, Khoa khác không thấy', async ({

@@ -25,11 +25,14 @@ const dungLuc = (iso: string) => {
 async function taoGv() {
   const ma = `G${process.hrtime.bigint()}`
   const role = await Role.create({ code: ma, name: ma, status: 'ACTIVE' })
-  const quyen = await Permission.firstOrCreate(
-    { code: 'cfp.view' },
-    { name: 'cfp.view', module: 'cfp', action: 'view', status: 'ACTIVE' }
-  )
-  await RolePermission.create({ roleId: role.id, permissionId: quyen.id })
+  for (const code of ['cfp.view', 'project.create']) {
+    const [module, action] = code.split('.')
+    const quyen = await Permission.firstOrCreate(
+      { code },
+      { name: code, module, action, status: 'ACTIVE' }
+    )
+    await RolePermission.create({ roleId: role.id, permissionId: quyen.id })
+  }
   const user = await User.create({
     fullName: 'Test GV',
     email: `${ma}@test.local`.toLowerCase(),

@@ -13,15 +13,17 @@ import User from '#models/user'
 import UserRoleAssignment from '#models/user_role_assignment'
 import CallForProposalService from '#services/call_for_proposal_service'
 
-async function taoUser(quyen: string, departmentId: number) {
+async function taoUser(quyen: string[], departmentId: number) {
   const ma = `C${process.hrtime.bigint()}`
   const role = await Role.create({ code: ma, name: ma, status: 'ACTIVE' })
-  const [module, action] = quyen.split('.')
-  const p = await Permission.firstOrCreate(
-    { code: quyen },
-    { name: quyen, module, action, status: 'ACTIVE' }
-  )
-  await RolePermission.create({ roleId: role.id, permissionId: p.id })
+  for (const code of quyen) {
+    const [module, action] = code.split('.')
+    const p = await Permission.firstOrCreate(
+      { code },
+      { name: code, module, action, status: 'ACTIVE' }
+    )
+    await RolePermission.create({ roleId: role.id, permissionId: p.id })
+  }
   const user = await User.create({
     fullName: 'Test chot',
     email: `${ma}@test.local`.toLowerCase(),
@@ -37,8 +39,8 @@ async function taoUser(quyen: string, departmentId: number) {
 
 async function dungCanh() {
   const donVi = await Department.query().firstOrFail()
-  const gv = await taoUser('cfp.view', donVi.id)
-  const truong = await taoUser('project.assign_reviewer', donVi.id)
+  const gv = await taoUser(['cfp.view', 'project.create'], donVi.id)
+  const truong = await taoUser(['project.assign_reviewer'], donVi.id)
   const cap = await ProjectProcessType.firstOrCreate(
     { code: 'QT-I' },
     { name: 'Đề tài cấp Trường', displayOrder: 1, status: 'ACTIVE' }

@@ -362,7 +362,7 @@ test.group('M3-TB-18 — bảo toàn danh sách nhiệm vụ', (group) => {
     })
     const gv = await taoNguoiDung(QUYEN, khoa.id)
     const truongKhoa = await taoNguoiDung(['project.view', 'project.assign_reviewer'], khoa.id)
-    const bgh = await taoNguoiDung(['project.view', 'project.approve'])
+    const pkh = await taoNguoiDung(['project.view', 'project.review'])
     const field = ma()
     await Field.create({ code: field, name: field, status: 'ACTIVE' })
     const chon = await taoNhiemVu(n)
@@ -404,13 +404,13 @@ test.group('M3-TB-18 — bảo toàn danh sách nhiệm vụ', (group) => {
     await chuaDoi(p, 'Khoa trả lại')
     await dx(p, 'submit', gv)
     await dx(p, 'unit-review', truongKhoa, { unitApproved: true, unitComment: 'Dong y' })
-    await dx(p, 'mark-valid', bgh)
+    await dx(p, 'mark-valid', pkh)
     await chuaDoi(p, 'Hợp lệ')
 
     const loai = await tao()
     await dx(loai, 'submit', gv)
     await dx(loai, 'unit-review', truongKhoa, { unitApproved: true, unitComment: 'Dong y' })
-    await dx(loai, 'reject-by-pkh', bgh, { reason: 'Khong phu hop' })
+    await dx(loai, 'reject-by-pkh', pkh, { reason: 'Khong phu hop' })
     await chuaDoi(loai, 'Đã loại')
 
     // Tự gán, Hợp lệ rồi được PKH chọn vào thông báo Nháp thì lên danh sách và đăng ký được

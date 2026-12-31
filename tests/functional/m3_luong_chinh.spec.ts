@@ -18,7 +18,10 @@ import UserRoleAssignment from '#models/user_role_assignment'
 type VaiTro = 'gv' | 'khoa' | 'pkh' | 'bgh'
 
 const QUYEN: Record<VaiTro, string[]> = {
-  gv: ['project.view', 'project.create', 'project.update', 'project.submit', 'cfp.view'],
+  gv: [
+    ...['project.view', 'project.create', 'project.update', 'project.submit'],
+    ...['project.outline_manage', 'cfp.view'],
+  ],
   khoa: ['project.view', 'project.assign_reviewer'],
   pkh: [
     ...['project.view', 'project.review', 'project.selection_manage'],
@@ -154,15 +157,15 @@ test.group('Module 3 — luồng chính liên tục', (group) => {
     }
     const dx = `/project-proposals/${d.deXuat.id}`
 
-    // Đề xuất: Khoa duyệt xong thì BGH xử lý, PKH không còn quyền
+    // Đề xuất: Khoa duyệt xong thì PKH thẩm tra, BGH không làm thay
     await goi('gv', 'post', `${dx}/submit`)
     const sauKhoa = await goi('khoa', 'post', `${dx}/unit-review`, {
       unitApproved: true,
       unitComment: 'Đồng ý',
     })
     assert.equal(sauKhoa.status, 'CHO_PKH')
-    await goi('pkh', 'post', `${dx}/mark-valid`, {}, 403)
-    const duyet = await goi('bgh', 'post', `${dx}/mark-valid`)
+    await goi('bgh', 'post', `${dx}/mark-valid`, {}, 403)
+    const duyet = await goi('pkh', 'post', `${dx}/mark-valid`)
     assert.equal(duyet.status, 'HOP_LE')
 
     // Thông báo: gắn khi Nháp, hạn giữ nguyên ngày nhập tới khi phát hành

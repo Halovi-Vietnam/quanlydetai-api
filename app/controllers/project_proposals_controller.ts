@@ -31,7 +31,7 @@ import db from '@adonisjs/lucid/services/db'
 import User from '#models/user'
 import { resolveUserUnitLabel, sameDepartmentId } from '#utils/user_unit'
 import { isActiveFieldName } from '#utils/catalog_assert'
-import { DATETIME_FORMAT } from '#constants/datetime_formats'
+import { vnDateTime } from '#utils/vn_day'
 
 /**
  * Ánh xạ mã QT → cấp dùng kiểm tra kỳ CFP.
@@ -49,7 +49,7 @@ const QT_CODE_TO_LEVEL: Record<string, ProjectProposalLevel> = {
  * API Đăng ký / nộp đề xuất đề tài.
  * US-03-02: DRAFT → SUBMITTED → RETURNED | CHO_PKH
  * US-03-03: CHO_PKH → HOP_LE | YEU_CAU_BS | DA_LOAI
- * Mã CHO_PKH giữ nguyên trong DB nhưng hiển thị "Chờ BGH" và do BGH xử lý (M3-KH-04).
+ * Mã CHO_PKH: Khoa đã duyệt, chờ PKH thẩm tra theo ma trận phân quyền STT 14.
  */
 export default class ProjectProposalsController {
   private serialize(p: ProjectProposal) {
@@ -241,8 +241,8 @@ export default class ProjectProposalsController {
     )
   }
 
-  /** BGH chỉ duyệt/bổ sung/loại sau khi Khoa đã duyệt sang Chờ BGH. */
-  private dangChoBgh(status: string) {
+  /** PKH chỉ duyệt/bổ sung/loại sau khi Khoa đã duyệt. */
+  private dangChoThamTra(status: string) {
     return status === 'CHO_PKH' || status === 'UNIT_REVIEWED'
   }
 
@@ -326,7 +326,7 @@ export default class ProjectProposalsController {
         user.id,
         'project.assign_reviewer'
       )
-      if (hasPkh || (await PermissionService.laBghDuyetDeXuat(user.id))) {
+      if (hasPkh || (await PermissionService.laBghXemDeXuat(user.id))) {
         // PKH / quản lý tuyển chọn / BGH: xem toàn trường nhưng ẩn bản nháp (DRAFT) của người khác
         q.where((b) => {
           b.where('owner_id', user.id).orWhereNot('status', 'DRAFT')
@@ -627,7 +627,7 @@ export default class ProjectProposalsController {
     })
 
     if (boQuaKhoa) {
-      await NotificationService.notifyBghProposalReady(
+      await NotificationService.notifyPkhProposalReady(
         proposal,
         'đã nộp, kỳ này không yêu cầu khoa xác nhận'
       )
@@ -740,7 +740,7 @@ export default class ProjectProposalsController {
         'CHO_PKH',
         proposal.id
       )
-      await NotificationService.notifyBghProposalReady({
+      await NotificationService.notifyPkhProposalReady({
         id: proposal.id,
         code: proposal.code,
         title: proposal.title,
@@ -819,24 +819,24 @@ export default class ProjectProposalsController {
   /** POST /api/project-proposals/:id/mark-valid — CHO_PKH → HOP_LE */
   async markValid({ auth, params, response }: HttpContext) {
     const user = auth.use('api').user!
-    if (!(await PermissionService.laBghDuyetDeXuat(user.id))) {
-      return response.forbidden({ success: false, message: 'Chỉ BGH được xác nhận hợp lệ.' })
+    if (!(await this.assertPkh(user.id))) {
+      return response.forbidden({ success: false, message: 'Chỉ PKH được xác nhận hợp lệ.' })
     }
     const proposal = await ProjectProposal.find(params.id)
     if (!proposal) {
       return response.notFound({ success: false, message: 'Không tìm thấy đề xuất.' })
     }
-    if (!this.dangChoBgh(proposal.status)) {
+    if (!this.dangChoThamTra(proposal.status)) {
       return response.badRequest({
         success: false,
-        message: 'Chỉ xác nhận hợp lệ hồ sơ đang chờ BGH.',
+        message: 'Chỉ xác nhận hợp lệ hồ sơ Khoa đã duyệt.',
       })
     }
     const from = proposal.status
     proposal.status = 'HOP_LE'
     proposal.supplementOverdue = false
     await proposal.save()
-    await this.writeAudit(proposal.id, user.id, 'BGH_MARK_VALID', from, 'HOP_LE')
+    await this.writeAudit(proposal.id, user.id, 'PKH_MARK_VALID', from, 'HOP_LE')
     await NotificationService.notifyProjectProposalStatusChanged(
       proposal.ownerId,
       proposal.code,
@@ -849,17 +849,17 @@ export default class ProjectProposalsController {
   /** POST /api/project-proposals/:id/request-supplement — CHO_PKH → YEU_CAU_BS */
   async requestSupplement({ auth, params, request, response }: HttpContext) {
     const user = auth.use('api').user!
-    if (!(await PermissionService.laBghDuyetDeXuat(user.id))) {
-      return response.forbidden({ success: false, message: 'Chỉ BGH được yêu cầu bổ sung.' })
+    if (!(await this.assertPkh(user.id))) {
+      return response.forbidden({ success: false, message: 'Chỉ PKH được yêu cầu bổ sung.' })
     }
     const proposal = await ProjectProposal.find(params.id)
     if (!proposal) {
       return response.notFound({ success: false, message: 'Không tìm thấy đề xuất.' })
     }
-    if (!this.dangChoBgh(proposal.status)) {
+    if (!this.dangChoThamTra(proposal.status)) {
       return response.badRequest({
         success: false,
-        message: 'Chỉ yêu cầu bổ sung hồ sơ đang chờ BGH.',
+        message: 'Chỉ yêu cầu bổ sung hồ sơ Khoa đã duyệt.',
       })
     }
     const payload = await request.validateUsing(requestSupplementValidator)
@@ -872,7 +872,7 @@ export default class ProjectProposalsController {
     await this.writeAudit(
       proposal.id,
       user.id,
-      'BGH_REQUEST_SUPPLEMENT',
+      'PKH_REQUEST_SUPPLEMENT',
       from,
       'YEU_CAU_BS',
       payload.note
@@ -886,7 +886,7 @@ export default class ProjectProposalsController {
     await EmailLogService.logStubToUser(
       proposal.ownerId,
       `[KH&CN] Yêu cầu bổ sung đề xuất ${proposal.code}`,
-      `Đề xuất "${proposal.title}" (${proposal.code}) cần bổ sung:\n\n${payload.note}\n\nHạn bổ sung: ${proposal.supplementDueAt.toFormat(DATETIME_FORMAT)}.`,
+      `Đề xuất "${proposal.title}" (${proposal.code}) cần bổ sung:\n\n${payload.note}\n\nHạn bổ sung: ${vnDateTime(proposal.supplementDueAt)}.`,
       'project_proposal',
       proposal.id
     )
@@ -901,7 +901,7 @@ export default class ProjectProposalsController {
       return response.notFound({ success: false, message: 'Không tìm thấy đề xuất.' })
     }
     if (!this.isProposalOwner(proposal, user.id)) {
-      return response.forbidden({ success: false, message: 'Chỉ chủ hồ sơ được gửi lại BGH.' })
+      return response.forbidden({ success: false, message: 'Chỉ chủ hồ sơ được gửi lại PKH.' })
     }
     if (proposal.status !== 'YEU_CAU_BS') {
       return response.badRequest({
@@ -917,8 +917,8 @@ export default class ProjectProposalsController {
     proposal.status = 'CHO_PKH'
     proposal.supplementOverdue = false
     await proposal.save()
-    await this.writeAudit(proposal.id, user.id, 'RESUBMIT_TO_BGH', from, 'CHO_PKH')
-    await NotificationService.notifyBghProposalReady(proposal, 'đã được bổ sung và gửi lại')
+    await this.writeAudit(proposal.id, user.id, 'RESUBMIT_TO_PKH', from, 'CHO_PKH')
+    await NotificationService.notifyPkhProposalReady(proposal, 'đã được bổ sung và gửi lại')
     return response.ok({ success: true, data: this.serialize(proposal) })
   }
 
@@ -956,7 +956,7 @@ export default class ProjectProposalsController {
       'PKH_EXTEND_SUPPLEMENT',
       'YEU_CAU_BS',
       'YEU_CAU_BS',
-      payload.reason ?? `Gia hạn đến ${due.toISO()}`
+      payload.reason ?? `Gia hạn đến ${vnDateTime(due)}`
     )
     await NotificationService.notifyProjectProposalStatusChanged(
       proposal.ownerId,
@@ -967,7 +967,7 @@ export default class ProjectProposalsController {
     await EmailLogService.logStubToUser(
       proposal.ownerId,
       `[KH&CN] Gia hạn bổ sung đề xuất ${proposal.code}`,
-      `Hạn bổ sung mới: ${due.toFormat(DATETIME_FORMAT)}.${payload.reason ? `\n\nLý do: ${payload.reason}` : ''}`,
+      `Hạn bổ sung mới: ${vnDateTime(due)}.${payload.reason ? `\n\nLý do: ${payload.reason}` : ''}`,
       'project_proposal',
       proposal.id
     )
@@ -977,17 +977,17 @@ export default class ProjectProposalsController {
   /** POST /api/project-proposals/:id/reject-by-pkh → DA_LOAI */
   async rejectByPkh({ auth, params, request, response }: HttpContext) {
     const user = auth.use('api').user!
-    if (!(await PermissionService.laBghDuyetDeXuat(user.id))) {
-      return response.forbidden({ success: false, message: 'Chỉ BGH được loại hồ sơ.' })
+    if (!(await this.assertPkh(user.id))) {
+      return response.forbidden({ success: false, message: 'Chỉ PKH được loại hồ sơ.' })
     }
     const proposal = await ProjectProposal.find(params.id)
     if (!proposal) {
       return response.notFound({ success: false, message: 'Không tìm thấy đề xuất.' })
     }
-    if (!this.dangChoBgh(proposal.status) && proposal.status !== 'YEU_CAU_BS') {
+    if (!this.dangChoThamTra(proposal.status) && proposal.status !== 'YEU_CAU_BS') {
       return response.badRequest({
         success: false,
-        message: 'Chỉ loại hồ sơ đang chờ BGH hoặc yêu cầu bổ sung.',
+        message: 'Chỉ loại hồ sơ Khoa đã duyệt hoặc đang yêu cầu bổ sung.',
       })
     }
     const payload = await request.validateUsing(rejectByPkhValidator)
@@ -996,7 +996,7 @@ export default class ProjectProposalsController {
     proposal.pkhComment = payload.reason
     proposal.supplementOverdue = false
     await proposal.save()
-    await this.writeAudit(proposal.id, user.id, 'BGH_REJECT', from, 'DA_LOAI', payload.reason)
+    await this.writeAudit(proposal.id, user.id, 'PKH_REJECT', from, 'DA_LOAI', payload.reason)
     await NotificationService.notifyProjectProposalStatusChanged(
       proposal.ownerId,
       proposal.code,
@@ -1006,7 +1006,7 @@ export default class ProjectProposalsController {
     await EmailLogService.logStubToUser(
       proposal.ownerId,
       `[KH&CN] Đề xuất ${proposal.code} đã bị loại`,
-      `Đề xuất "${proposal.title}" (${proposal.code}) đã bị BGH loại.\n\nLý do: ${payload.reason}`,
+      `Đề xuất "${proposal.title}" (${proposal.code}) đã bị PKH loại.\n\nLý do: ${payload.reason}`,
       'project_proposal',
       proposal.id
     )
@@ -1168,14 +1168,14 @@ export default class ProjectProposalsController {
       await EmailLogService.logStub({
         toEmail: cu.email,
         subject: `[KH&CN] Thư mời phiên xét chọn đề tài #${session.id}`,
-        body: `Kính mời tham dự phiên xét chọn đề tài.\nNgày họp: ${meetingAt.toFormat(DATETIME_FORMAT)}\nĐịa điểm: ${payload.location}\nSố hồ sơ: ${hopLe.length}`,
+        body: `Kính mời tham dự phiên xét chọn đề tài.\nNgày họp: ${vnDateTime(meetingAt)}\nĐịa điểm: ${payload.location}\nSố hồ sơ: ${hopLe.length}`,
         relatedType: 'proposal_selection_session',
         relatedId: session.id,
       })
     }
     await NotificationService.notifySelectionSessionCreated(
       session.id,
-      `Họp ${meetingAt.toFormat(DATETIME_FORMAT)} tại ${payload.location} (${hopLe.length} hồ sơ).`
+      `Họp ${vnDateTime(meetingAt)} tại ${payload.location} (${hopLe.length} hồ sơ).`
     )
 
     return response.created({
@@ -1469,12 +1469,12 @@ export default class ProjectProposalsController {
       'EXTEND_ADJUSTMENT',
       'DIEU_CHINH',
       'DIEU_CHINH',
-      payload.reason || `Gia hạn đến ${due.toFormat(DATETIME_FORMAT)}`
+      payload.reason || `Gia hạn đến ${vnDateTime(due)}`
     )
     await NotificationService.push(proposal.ownerId, {
       type: 'PROJECT_UPDATE',
       title: 'Đã gia hạn điều chỉnh đề xuất',
-      message: `${proposal.code}: hạn mới ${due.toFormat(DATETIME_FORMAT)}.`,
+      message: `${proposal.code}: hạn mới ${vnDateTime(due)}.`,
       link: `/projects/register/form/${proposal.id}`,
     })
     return response.ok({ success: true, data: this.serialize(proposal) })

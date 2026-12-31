@@ -83,7 +83,7 @@ async function taoDuLieu(tuyChon: TuyChon = {}) {
     return { user, hoSo, token: token.value!.release() }
   }
 
-  const quyenGv = ['project.view', 'project.create', 'project.update', 'project.submit']
+  const quyenGv = ['project.view', 'project.create', 'project.update', 'project.submit', 'project.outline_manage']
   const gv = await taoNguoi(
     'gv',
     tuyChon.doiDonVi ? khoaKhac : khoaDeXuat,
