@@ -5,6 +5,7 @@ import ProjectOutlineDefenseScoreSheet from '#models/project_outline_defense_sco
 import PermissionService from '#services/permission_service'
 import ProjectOutlineDefenseService from '#services/project_outline_defense_service'
 import ProjectOutlineAppraisalService from '#services/project_outline_appraisal_service'
+import ProjectOutlineFinalApprovalService from '#services/project_outline_final_approval_service'
 import ProjectOutlineMinutesService from '#services/project_outline_minutes_service'
 import {
   createDefenseSessionValidator,
@@ -29,11 +30,7 @@ export default class ProjectOutlineDefensesController {
   }
 
   private async assertBgh(userId: number) {
-    return (
-      (await PermissionService.userHasPermission(userId, 'project.approve')) ||
-      (await PermissionService.userHasPermission(userId, 'project.selection_approve')) ||
-      (await PermissionService.userHasPermission(userId, 'project.outline_approve'))
-    )
+    return ProjectOutlineFinalApprovalService.canBgh(userId)
   }
 
   private async assertTchc(userId: number) {

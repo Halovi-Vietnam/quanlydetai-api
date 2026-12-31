@@ -96,10 +96,25 @@ test.group('Module 4 — thẩm định thuyết minh', (group) => {
   })
 
   test('M4-PQ-05: PKH không phê duyệt thuyết minh thay BGH', async ({ assert }) => {
-    const pkh = await taoUser(['project.review', 'project.selection_approve'])
+    const pkh = await taoUser(['project.review', 'project.selection_approve', 'project.approve'])
     const bgh = await taoUser(['project.outline_approve'])
     assert.isFalse(await ProjectOutlineFinalApprovalService.canBgh(pkh.user.id))
     assert.isTrue(await ProjectOutlineFinalApprovalService.canBgh(bgh.user.id))
+  })
+
+  test('Ma trận STT 18: chỉ BGH ký quyết định thành lập hội đồng thẩm định', async ({ client }) => {
+    const url = '/api/project-outline-defenses/999999/bgh-sign'
+    const pkh = await taoUser([
+      'project.defense_manage',
+      'project.review',
+      'project.selection_approve',
+      'project.approve',
+    ])
+    ;(await client.post(url).bearerToken(pkh.token)).assertStatus(403)
+    const tchc = await taoUser(['project.contract_publish'])
+    ;(await client.post(url).bearerToken(tchc.token)).assertStatus(403)
+    const bgh = await taoUser(['project.outline_approve'])
+    ;(await client.post(url).bearerToken(bgh.token)).assertStatus(404)
   })
 
   test('endOfVnDay hiểu ISO có giờ theo ngày Việt Nam', ({ assert }) => {

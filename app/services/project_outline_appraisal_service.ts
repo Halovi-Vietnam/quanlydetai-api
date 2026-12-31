@@ -659,13 +659,7 @@ export default class ProjectOutlineAppraisalService {
     session.submittedToBghBy = actorId
     await session.save()
 
-    await NotificationService.pushToPermission('project.approve', {
-      type: 'PROJECT_UPDATE',
-      title: 'Chờ ký QĐ thành lập HĐ thẩm định',
-      message: session.decisionCode || `Phiên #${session.id}`,
-      link: `/projects/defenses/${session.id}`,
-    })
-    await NotificationService.pushToPermission('project.selection_approve', {
+    await NotificationService.pushToPermission('project.outline_approve', {
       type: 'PROJECT_UPDATE',
       title: 'Chờ ký QĐ thành lập HĐ thẩm định',
       message: session.decisionCode || `Phiên #${session.id}`,

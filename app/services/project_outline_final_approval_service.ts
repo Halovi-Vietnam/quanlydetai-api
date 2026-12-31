@@ -17,11 +17,9 @@ export const STATUS_CHO_BGH = 'CHO_BGH_DUYET_TM' as const
 export const STATUS_CHO_HC = 'CHO_HC_PHAT_HANH_QD' as const
 
 export default class ProjectOutlineFinalApprovalService {
+  /** Ma trận phân quyền STT 18, 23: project.approve là quyền duyệt đề xuất của Module 3, không dùng ở đây */
   static async canBgh(userId: number) {
-    return (
-      (await PermissionService.userHasPermission(userId, 'project.outline_approve')) ||
-      (await PermissionService.userHasPermission(userId, 'project.approve'))
-    )
+    return PermissionService.userHasPermission(userId, 'project.outline_approve')
   }
 
   static async canHc(userId: number) {
@@ -65,12 +63,6 @@ export default class ProjectOutlineFinalApprovalService {
     )
 
     await NotificationService.pushToPermission('project.outline_approve', {
-      type: 'PROJECT_UPDATE',
-      title: 'Thuyết minh chờ BGH phê duyệt',
-      message: outline.code,
-      link: `/projects/outline-approvals/${outline.id}`,
-    })
-    await NotificationService.pushToPermission('project.approve', {
       type: 'PROJECT_UPDATE',
       title: 'Thuyết minh chờ BGH phê duyệt',
       message: outline.code,
