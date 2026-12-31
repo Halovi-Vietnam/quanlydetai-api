@@ -1,0 +1,58 @@
+name: quanlydetai
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: quanlydetai
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: quanlydetai
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -U quanlydetai
+      interval: 3s
+      retries: 20
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    environment:
+      TZ: UTC
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3333
+      LOG_LEVEL: info
+      APP_KEY: ${APP_KEY}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: quanlydetai
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_DATABASE: quanlydetai
+      UPLOAD_STORAGE_ROOT: storage
+      UPLOAD_PROFILE_ATTACHMENTS_DIR: profile-attachments
+      UPLOAD_PUBLIC_BASE_PATH: /storage
+      SMTP_ENABLED: "false"
+      CFP_EMAIL_QUEUE_ENABLED: "false"
+      CFP_EMAIL_SYNC_ENABLED: "true"
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    volumes:
+      - storage:/app/storage
+      - uploads:/app/public/uploads
+  web:
+    build: ../../quanlydetai-frontend
+    restart: unless-stopped
+    depends_on: [api]
+    ports: ["80:80"]
+    volumes: ["./nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+volumes:
+  pgdata:
+  storage:
+  uploads:
