@@ -53,6 +53,8 @@ import {
 } from '#constants/module56'
 import { vnDateTime } from '#utils/vn_day'
 import { formatVndPlain, numberToVietnameseWords } from '#utils/vietnamese_number_words'
+import { khoanChiTheoHopDong } from '#utils/outline_thuyet_minh_merge'
+import { nhanCapQuanLy } from '#constants/cap_quan_ly'
 import { buildFinalCouncilInviteEmail } from '#utils/final_council_invite_email'
 import {
   assertCnnv,
@@ -1890,12 +1892,13 @@ export default class ProjectFinalService {
       months = String(Math.max(1, Math.round(end.diff(start, 'months').months)))
     }
     const kpTheoHd = Number(outline.approvedBudget ?? outline.confirmedBudget ?? planned) || planned
+    const khoanChi = khoanChiTheoHopDong(outline, kpTheoHd)
     const xepLoai = row.classification ? CLASSIFICATION_LABEL[row.classification] : ''
     const ngayHopHd = row.meetingAt?.toFormat('dd/MM/yyyy') || ''
 
     const data: Record<string, string> = {
       ngay_ap_dung: now.toFormat('dd/MM/yyyy'),
-      loai_hinh: outline.level || mp.loai_hinh || '',
+      loai_hinh: nhanCapQuanLy(outline.level) || mp.loai_hinh || '',
       so_bien_ban: row.liqIssueNo || '',
       ngay_lap: ngayLap,
 
@@ -1927,7 +1930,7 @@ export default class ProjectFinalService {
 
       ten_nhiem_vu: outline.title || '',
       ma_nhiem_vu: outline.code || '',
-      cap_quan_ly: outline.level || '',
+      cap_quan_ly: nhanCapQuanLy(outline.level),
       thoi_gian_tu: start?.toFormat('dd/MM/yyyy') || '',
       thoi_gian_den: end?.toFormat('dd/MM/yyyy') || '',
       thoi_gian_thang: months,
@@ -1936,8 +1939,8 @@ export default class ProjectFinalService {
       xep_loai: xepLoai,
 
       kp_theo_hd: formatVndPlain(kpTheoHd),
-      kp_giao_khoan: formatVndPlain(kpTheoHd),
-      kp_khong_khoan: formatVndPlain(0),
+      kp_giao_khoan: khoanChi ? formatVndPlain(khoanChi.khoan) : '',
+      kp_khong_khoan: khoanChi ? formatVndPlain(khoanChi.khongKhoan) : '',
       nguon_truong: formatVndPlain(kpTheoHd),
       nguon_doi_ung: formatVndPlain(0),
       tong_nguon: formatVndPlain(kpTheoHd),
@@ -2031,7 +2034,7 @@ export default class ProjectFinalService {
       ngay_lap: ngayLap,
       ten_nhiem_vu: outline.title || '',
       ma_so: outline.code || '',
-      cap_quan_ly: outline.level || '',
+      cap_quan_ly: nhanCapQuanLy(outline.level),
       so_qd_hd: hopDong?.contractNo || '',
       ngay_qd_hd: hopDong?.createdAt?.toFormat('dd/MM/yyyy') || '',
       chu_nhiem: outline.ownerName || '',
@@ -2120,7 +2123,7 @@ export default class ProjectFinalService {
     const data: Record<string, string> = {
       ngay_lap: ngayLap,
       ten_nhiem_vu: outline.title || '',
-      ma_so_cap_quan_ly: [outline.code, outline.level].filter(Boolean).join(' — '),
+      ma_so_cap_quan_ly: [outline.code, nhanCapQuanLy(outline.level)].filter(Boolean).join(' — '),
       chu_nhiem: outline.ownerName || '',
       to_chuc_chu_tri: toChucChuTri,
       so_qd_hd: [soHd, ngayHd ? `ngày ${ngayHd}` : ''].filter(Boolean).join(' — '),
